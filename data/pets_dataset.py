@@ -35,8 +35,7 @@ def get_transforms(split: str = "train") -> A.Compose:
                 A.Resize(IMAGE_SIZE, IMAGE_SIZE),
                 A.HorizontalFlip(p=0.5),
                 A.RandomBrightnessContrast(p=0.3),
-                A.ShiftScaleRotate(shift_limit=0.05, scale_limit=0.1,
-                                   rotate_limit=15, p=0.3),
+                A.Affine(translate_percent=0.05, scale=0.1, rotate=15, p=0.3),
                 A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
                 ToTensorV2(),
             ],
@@ -199,7 +198,8 @@ class OxfordIIITPetDataset(Dataset):
             bbox_labels=[0],
         )
         image_t = transformed["image"]        # [3, H, W] float tensor
-        mask_t  = torch.tensor(transformed["mask"], dtype=torch.long)  # [H, W]
+        # Use torch.as_tensor().detach().clone() to avoid UserWarning about copy constructing from a tensor
+        mask_t  = torch.as_tensor(transformed["mask"], dtype=torch.long).clone().detach()
 
         # Convert bbox back to (cx, cy, w, h) in pixel space after resize
         if transformed["bboxes"]:

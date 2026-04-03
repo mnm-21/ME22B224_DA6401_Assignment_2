@@ -11,16 +11,24 @@ from .layers import CustomDropout
 class MultiTaskPerceptionModel(nn.Module):
     """Shared-backbone multi-task model.
 
-    A single VGG11 encoder feeds three task heads:
-      1. Classification head  → 37-class breed logits
-      2. Localization head    → [cx, cy, w, h] bounding box in pixel space
-      3. Segmentation decoder → per-pixel class logits [B, seg_classes, H, W]
+    Architecture: ONE shared VGG11Encoder → THREE task heads in a single
+    forward pass.
 
-    On __init__, the model loads pre-trained single-task checkpoints
-    (classifier.pth / localizer.pth / unet.pth) and copies their weights
-    into the shared backbone and respective heads.  The encoder weights from
-    the classifier checkpoint are used to initialise the shared backbone
-    (classification generalises well as a pre-training task).
+    Weight loading strategy:
+    ─────────────────────────────────────────────────────────────────────────
+    Because the localizer and segmenter both freeze their encoders during
+    training (using the classifier's pre-trained backbone), ALL three
+    checkpoints store the SAME encoder weights.
+
+    We therefore load:
+      • self.encoder   ← encoder weights from classifier.pth
+      • self.cls_head  ← classifier head from classifier.pth
+      • self.loc_head  ← regression_head from localizer.pth
+      • seg decoder    ← decoder weights from unet.pth
+
+    The encoder is genuinely shared: every head was trained against the exact
+    same backbone, so there is NO mismatch at inference time.
+    ─────────────────────────────────────────────────────────────────────────
     """
 
     def __init__(
@@ -50,6 +58,9 @@ class MultiTaskPerceptionModel(nn.Module):
         super().__init__()
 
         # ── Shared backbone ─────────────────────────────────────────────────
+        # One encoder, shared by all three heads.
+        # Encoder weights come from the classifier checkpoint (all tasks used
+        # this same frozen backbone during their training).
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
         # ── Classification head ──────────────────────────────────────────────
@@ -68,6 +79,7 @@ class MultiTaskPerceptionModel(nn.Module):
         )
 
         # ── Localization head ────────────────────────────────────────────────
+        # Trained on top of the frozen classifier backbone.
         self.loc_head = nn.Sequential(
             nn.AdaptiveAvgPool2d((7, 7)),
             nn.Flatten(),
@@ -84,6 +96,7 @@ class MultiTaskPerceptionModel(nn.Module):
         )
 
         # ── Segmentation decoder ─────────────────────────────────────────────
+        # Trained on top of the frozen classifier backbone.
         self.bottleneck_drop = CustomDropout(p=0.5)
 
         self.up5 = nn.ConvTranspose2d(512, 512, kernel_size=2, stride=2)
@@ -123,46 +136,60 @@ class MultiTaskPerceptionModel(nn.Module):
         localizer_path: str,
         unet_path: str,
     ) -> None:
-        """Load single-task checkpoints into the shared model."""
+        """Load single-task checkpoints into the shared model.
+
+        Loading strategy:
+          - encoder       ← classifier.pth  (the shared frozen backbone)
+          - cls_head      ← classifier.pth  (classification FC layers)
+          - loc_head      ← localizer.pth   (only the regression_head keys)
+          - seg decoder   ← unet.pth        (all decoder / seg_head keys)
+
+        The localizer and unet encoders are also stored in their checkpoints
+        (frozen, identical to classifier.pth), but we only need one copy.
+        """
         map_loc = "cpu"
 
-        # --- Classifier: load encoder + cls_head ---
+        # ── Classifier → encoder + cls_head ──────────────────────────────────
         cls_state = torch.load(classifier_path, map_location=map_loc)
+
         enc_state = {
-            k.replace("encoder.", "", 1): v
+            k[len("encoder."):]: v
             for k, v in cls_state.items()
             if k.startswith("encoder.")
         }
         self.encoder.load_state_dict(enc_state, strict=True)
 
         cls_head_state = {
-            k.replace("classifier.", "", 1): v
+            k[len("classifier."):]: v
             for k, v in cls_state.items()
             if k.startswith("classifier.")
         }
         self.cls_head.load_state_dict(cls_head_state, strict=True)
 
-        # --- Localizer: load loc_head ---
+        # ── Localizer → loc_head only ─────────────────────────────────────────
         loc_state = torch.load(localizer_path, map_location=map_loc)
         loc_head_state = {
-            k.replace("regression_head.", "", 1): v
+            k[len("regression_head."):]: v
             for k, v in loc_state.items()
             if k.startswith("regression_head.")
         }
         self.loc_head.load_state_dict(loc_head_state, strict=True)
 
-        # --- U-Net: load segmentation decoder ---
+        # ── UNet → seg decoder only ───────────────────────────────────────────
         unet_state = torch.load(unet_path, map_location=map_loc)
-        seg_keys = {
+        # Decoder keys in unet.pth:
+        #   bottleneck_drop.*, up5.*, dec5.*, up4.*, dec4.*,
+        #   up3.*, dec3.*, up2.*, dec2.*, up1.*, dec1.*, head.*
+        decoder_prefixes = {
             "bottleneck_drop", "up5", "dec5", "up4", "dec4",
-            "up3", "dec3", "up2", "dec2", "up1", "dec1", "seg_head",
+            "up3", "dec3", "up2", "dec2", "up1", "dec1",
         }
-        # Map "head." → "seg_head." and keep decoder keys
         seg_state = {}
         for k, v in unet_state.items():
             if k.startswith("head."):
+                # unet saves "head.*"; multitask calls it "seg_head.*"
                 seg_state["seg_head." + k[len("head."):]] = v
-            elif any(k.startswith(prefix + ".") for prefix in seg_keys):
+            elif any(k.startswith(pfx + ".") for pfx in decoder_prefixes):
                 seg_state[k] = v
         self.load_state_dict(seg_state, strict=False)
 
@@ -171,11 +198,12 @@ class MultiTaskPerceptionModel(nn.Module):
         Args:
             x: Input tensor of shape [B, in_channels, H, W].
         Returns:
-            A dict with keys:
-            - 'classification': [B, num_breeds] logits tensor.
-            - 'localization': [B, 4] bounding box tensor.
-            - 'segmentation': [B, seg_classes, H, W] segmentation logits tensor
+            A tuple containing:
+            1. classification: [B, num_breeds] logits tensor.
+            2. localization: [B, 4] bounding box tensor.
+            3. segmentation: [B, seg_classes, H, W] segmentation logits tensor
         """
+        # ONE encoder forward pass — features are shared across all heads
         bottleneck, skips = self.encoder(x, return_features=True)
 
         # ── Classification ───────────────────────────────────────────────────
@@ -207,8 +235,4 @@ class MultiTaskPerceptionModel(nn.Module):
         d = self.dec1(d)
         seg_out = self.seg_head(d)
 
-        return {
-            "classification": cls_out,
-            "localization": loc_out,
-            "segmentation": seg_out,
-        }
+        return cls_out, loc_out, seg_out

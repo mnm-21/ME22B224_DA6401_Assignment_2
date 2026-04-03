@@ -25,9 +25,17 @@ def _double_conv(in_ch: int, out_ch: int) -> nn.Sequential:
 class VGG11UNet(nn.Module):
     """U-Net style segmentation network.
 
-    Encoder: VGG11Encoder (5 pool stages, feature maps 64→128→256→512→512).
+    Encoder: VGG11Encoder pre-trained on classification — weights FROZEN
+    (freeze_encoder=True by default).
     Decoder: Symmetric expansive path using TransposedConvolutions (no
     bilinear upsample / unpooling) + skip connections via concatenation.
+
+    Encoder weights:  FROZEN (freeze_encoder=True by default).
+    Justification: Identical reasoning to the localizer — the classifier
+    backbone produces general-purpose features that transfer well to
+    segmentation.  Freezing ensures the shared backbone stays identical
+    across all three tasks so the MultiTaskPerceptionModel can use ONE
+    encoder for all heads without any mismatch.
 
     Loss function choice: Combined CrossEntropyLoss + Dice loss.
     Justification: CrossEntropy provides stable pixel-wise supervision, while
@@ -54,7 +62,8 @@ class VGG11UNet(nn.Module):
         skip5 → 512  channels  (H/32 × W/32)  ← also = bottleneck
     """
 
-    def __init__(self, num_classes: int = 3, in_channels: int = 3, dropout_p: float = 0.5):
+    def __init__(self, num_classes: int = 3, in_channels: int = 3,
+                 dropout_p: float = 0.5, freeze_encoder: bool = True):
         """
         Initialize the VGG11UNet model.
 
@@ -62,9 +71,16 @@ class VGG11UNet(nn.Module):
             num_classes: Number of output classes (3 for Oxford-IIIT Pet trimap).
             in_channels: Number of input channels.
             dropout_p: Dropout probability for the segmentation head.
+            freeze_encoder: If True (default), freeze backbone weights so only
+                            the decoder is trained.  Set to False to fine-tune
+                            the full network end-to-end.
         """
         super().__init__()
         self.encoder = VGG11Encoder(in_channels=in_channels)
+
+        if freeze_encoder:
+            for param in self.encoder.parameters():
+                param.requires_grad = False
 
         # Bottleneck dropout (regularise the most compressed repr)
         self.bottleneck_drop = CustomDropout(p=dropout_p)
