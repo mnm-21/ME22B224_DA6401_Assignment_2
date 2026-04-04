@@ -5,8 +5,6 @@ from typing import Dict, Tuple, Union
 import torch
 import torch.nn as nn
 
-from .layers import CustomDropout
-
 
 # VGG11 configuration from Table 1, config A in the paper.
 # Each integer is an output channel count. "M" means max pooling.
@@ -78,7 +76,7 @@ class VGG11Encoder(nn.Module):
         skip_features: Dict[str, torch.Tensor] = {}
         pool_count = 0
         out = x
-        for i, layer in enumerate(self.features):
+        for layer in self.features:
             out = layer(out)
             if isinstance(layer, nn.MaxPool2d):
                 skip_features[self.SKIP_KEYS[pool_count]] = out

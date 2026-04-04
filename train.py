@@ -22,6 +22,43 @@ from models.segmentation import VGG11UNet
 from losses.iou_loss import IoULoss
 
 
+def make_loaders(args, device: torch.device):
+    use_pin = (device.type != "mps")
+    train_ds = OxfordIIITPetDataset(args.data_root, split="train")
+    val_ds = OxfordIIITPetDataset(args.data_root, split="val")
+
+    train_loader = DataLoader(
+        train_ds,
+        batch_size=args.batch_size,
+        shuffle=True,
+        num_workers=args.workers,
+        pin_memory=use_pin,
+    )
+    val_loader = DataLoader(
+        val_ds,
+        batch_size=args.batch_size,
+        shuffle=False,
+        num_workers=args.workers,
+        pin_memory=use_pin,
+    )
+
+    return train_loader, val_loader
+
+
+def load_encoder_from_classifier(encoder: nn.Module, ckpt_path: str = "checkpoints/classifier.pth"):
+    if not os.path.exists(ckpt_path):
+        return
+
+    state = torch.load(ckpt_path, map_location="cpu")
+    encoder_state = {}
+    for key, value in state.items():
+        if key.startswith("encoder."):
+            encoder_state[key.replace("encoder.", "", 1)] = value
+
+    encoder.load_state_dict(encoder_state, strict=True)
+    print("Initialized encoder from classifier.pth")
+
+
 # Helpers
 
 def get_device() -> torch.device:
@@ -57,14 +94,7 @@ def train_classification(args):
     device = get_device()
     print(f"[Classification] Training on {device}")
 
-    use_pin = (device.type != "mps")
-
-    train_ds = OxfordIIITPetDataset(args.data_root, split="train")
-    val_ds   = OxfordIIITPetDataset(args.data_root, split="val")
-    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
-                              num_workers=args.workers, pin_memory=use_pin)
-    val_loader   = DataLoader(val_ds,   batch_size=args.batch_size, shuffle=False,
-                              num_workers=args.workers, pin_memory=use_pin)
+    train_loader, val_loader = make_loaders(args, device)
 
     model = VGG11Classifier(num_classes=37, dropout_p=args.dropout_p).to(device)
     criterion = nn.CrossEntropyLoss()
@@ -141,14 +171,7 @@ def train_localization(args):
     device = get_device()
     print(f"[Localization] Training on {device}")
 
-    use_pin = (device.type != "mps")
-
-    train_ds = OxfordIIITPetDataset(args.data_root, split="train")
-    val_ds   = OxfordIIITPetDataset(args.data_root, split="val")
-    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
-                              num_workers=args.workers, pin_memory=use_pin)
-    val_loader   = DataLoader(val_ds,   batch_size=args.batch_size, shuffle=False,
-                              num_workers=args.workers, pin_memory=use_pin)
+    train_loader, val_loader = make_loaders(args, device)
 
     model = VGG11Localizer(
         dropout_p=args.dropout_p,
@@ -156,13 +179,7 @@ def train_localization(args):
     ).to(device)
 
     # Optionally initialize the encoder from the classifier checkpoint.
-    cls_ckpt = "checkpoints/classifier.pth"
-    if os.path.exists(cls_ckpt):
-        cls_state = torch.load(cls_ckpt, map_location="cpu")
-        enc_state = {k.replace("encoder.", "", 1): v
-                     for k, v in cls_state.items() if k.startswith("encoder.")}
-        model.encoder.load_state_dict(enc_state, strict=True)
-        print("Initialized encoder from classifier.pth")
+    load_encoder_from_classifier(model.encoder)
 
     mse_loss = nn.MSELoss()
     iou_loss = IoULoss(reduction="mean")
@@ -242,14 +259,7 @@ def train_segmentation(args):
     device = get_device()
     print(f"[Segmentation] Training on {device}")
 
-    use_pin = (device.type != "mps")
-
-    train_ds = OxfordIIITPetDataset(args.data_root, split="train")
-    val_ds   = OxfordIIITPetDataset(args.data_root, split="val")
-    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
-                              num_workers=args.workers, pin_memory=use_pin)
-    val_loader   = DataLoader(val_ds,   batch_size=args.batch_size, shuffle=False,
-                              num_workers=args.workers, pin_memory=use_pin)
+    train_loader, val_loader = make_loaders(args, device)
 
     model = VGG11UNet(
         num_classes=3,
@@ -258,13 +268,7 @@ def train_segmentation(args):
     ).to(device)
 
     # Optionally initialize the encoder from the classifier checkpoint.
-    cls_ckpt = "checkpoints/classifier.pth"
-    if os.path.exists(cls_ckpt):
-        cls_state = torch.load(cls_ckpt, map_location="cpu")
-        enc_state = {k.replace("encoder.", "", 1): v
-                     for k, v in cls_state.items() if k.startswith("encoder.")}
-        model.encoder.load_state_dict(enc_state, strict=True)
-        print("Initialized encoder from classifier.pth")
+    load_encoder_from_classifier(model.encoder)
 
     ce_loss  = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)

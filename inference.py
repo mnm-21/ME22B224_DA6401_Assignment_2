@@ -1,16 +1,6 @@
-"""Inference and evaluation
-
-Run multi-task inference on a single image or a folder.
-
-Usage:
-    python inference.py --image /path/to/img.jpg \
-                        --classifier_path checkpoints/classifier.pth \
-                        --localizer_path  checkpoints/localizer.pth \
-                        --unet_path       checkpoints/unet.pth
-"""
+"""Run inference on one image."""
 
 import argparse
-import os
 
 import numpy as np
 import torch
@@ -38,7 +28,6 @@ SEG_COLORS = np.array([
 
 
 def preprocess(img_path: str) -> torch.Tensor:
-    """Load and preprocess an image to a [1, 3, 224, 224] tensor."""
     image = np.array(Image.open(img_path).convert("RGB"))
     transform = A.Compose([
         A.Resize(IMAGE_SIZE, IMAGE_SIZE),
@@ -67,7 +56,6 @@ def run_inference(model: MultiTaskPerceptionModel, img_tensor: torch.Tensor, dev
 
 def visualise(img_path: str, breed_idx: int, bbox: np.ndarray,
               seg_mask: np.ndarray, out_path: str = "inference_result.png"):
-    """Save a 3-panel visualisation of all predictions."""
     raw_img = np.array(Image.open(img_path).convert("RGB").resize((IMAGE_SIZE, IMAGE_SIZE)))
     cx, cy, bw, bh = bbox
     x1, y1 = cx - bw / 2, cy - bh / 2

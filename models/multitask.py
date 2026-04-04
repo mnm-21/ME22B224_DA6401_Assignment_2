@@ -47,35 +47,10 @@ class MultiTaskPerceptionModel(nn.Module):
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
         # Classification head
-        self.cls_head = nn.Sequential(
-            nn.AdaptiveAvgPool2d((7, 7)),
-            nn.Flatten(),
-            nn.Linear(512 * 7 * 7, 4096),
-            nn.BatchNorm1d(4096),
-            nn.ReLU(inplace=True),
-            CustomDropout(p=0.5),
-            nn.Linear(4096, 4096),
-            nn.BatchNorm1d(4096),
-            nn.ReLU(inplace=True),
-            CustomDropout(p=0.5),
-            nn.Linear(4096, num_breeds),
-        )
+        self.cls_head = self._make_classifier_head(num_breeds)
 
         # Localization head
-        self.loc_head = nn.Sequential(
-            nn.AdaptiveAvgPool2d((7, 7)),
-            nn.Flatten(),
-            nn.Linear(512 * 7 * 7, 4096),
-            nn.BatchNorm1d(4096),
-            nn.ReLU(inplace=True),
-            CustomDropout(p=0.5),
-            nn.Linear(4096, 1024),
-            nn.BatchNorm1d(1024),
-            nn.ReLU(inplace=True),
-            CustomDropout(p=0.5),
-            nn.Linear(1024, 4),
-            nn.ReLU(),
-        )
+        self.loc_head = self._make_localizer_head()
 
         # Segmentation decoder
         self.bottleneck_drop = CustomDropout(p=0.5)
@@ -111,6 +86,51 @@ class MultiTaskPerceptionModel(nn.Module):
             nn.ReLU(inplace=True),
         )
 
+    @staticmethod
+    def _make_classifier_head(num_breeds: int, dropout_p: float = 0.5) -> nn.Sequential:
+        hidden_dim = 4096
+        return nn.Sequential(
+            nn.AdaptiveAvgPool2d((7, 7)),
+            nn.Flatten(),
+            nn.Linear(512 * 7 * 7, hidden_dim),
+            nn.BatchNorm1d(hidden_dim),
+            nn.ReLU(inplace=True),
+            CustomDropout(p=dropout_p),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.BatchNorm1d(hidden_dim),
+            nn.ReLU(inplace=True),
+            CustomDropout(p=dropout_p),
+            nn.Linear(hidden_dim, num_breeds),
+        )
+
+    @staticmethod
+    def _make_localizer_head(dropout_p: float = 0.5) -> nn.Sequential:
+        hidden_dim = 4096
+        proj_dim = 1024
+        return nn.Sequential(
+            nn.AdaptiveAvgPool2d((7, 7)),
+            nn.Flatten(),
+            nn.Linear(512 * 7 * 7, hidden_dim),
+            nn.BatchNorm1d(hidden_dim),
+            nn.ReLU(inplace=True),
+            CustomDropout(p=dropout_p),
+            nn.Linear(hidden_dim, proj_dim),
+            nn.BatchNorm1d(proj_dim),
+            nn.ReLU(inplace=True),
+            CustomDropout(p=dropout_p),
+            nn.Linear(proj_dim, 4),
+            nn.ReLU(),
+        )
+
+    @staticmethod
+    def _extract_prefixed_state(state_dict, prefix: str):
+        trimmed = {}
+        prefix_len = len(prefix)
+        for key, value in state_dict.items():
+            if key.startswith(prefix):
+                trimmed[key[prefix_len:]] = value
+        return trimmed
+
     def _load_weights(
         self,
         classifier_path: str,
@@ -123,27 +143,15 @@ class MultiTaskPerceptionModel(nn.Module):
         # Load encoder and classification head from the classifier checkpoint.
         cls_state = torch.load(classifier_path, map_location=map_loc)
 
-        enc_state = {
-            k[len("encoder."):]: v
-            for k, v in cls_state.items()
-            if k.startswith("encoder.")
-        }
+        enc_state = self._extract_prefixed_state(cls_state, "encoder.")
         self.encoder.load_state_dict(enc_state, strict=True)
 
-        cls_head_state = {
-            k[len("classifier."):]: v
-            for k, v in cls_state.items()
-            if k.startswith("classifier.")
-        }
+        cls_head_state = self._extract_prefixed_state(cls_state, "classifier.")
         self.cls_head.load_state_dict(cls_head_state, strict=True)
 
         # Load the localization head.
         loc_state = torch.load(localizer_path, map_location=map_loc)
-        loc_head_state = {
-            k[len("regression_head."):]: v
-            for k, v in loc_state.items()
-            if k.startswith("regression_head.")
-        }
+        loc_head_state = self._extract_prefixed_state(loc_state, "regression_head.")
         self.loc_head.load_state_dict(loc_head_state, strict=True)
 
         # Load the segmentation decoder and output layer.
