@@ -106,16 +106,21 @@ def train_classification(args):
 
         # ── Validate ─────────────────────────────────────────────────────────
         model.eval()
-        val_correct, val_total = 0, 0
+        val_loss, val_correct, val_total = 0.0, 0, 0
         with torch.no_grad():
             pbar_v = tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Val]")
             for batch in pbar_v:
                 imgs   = batch["image"].to(device)
                 labels = batch["label"].to(device)
                 logits = model(imgs)
+                
+                loss_v = criterion(logits, labels)
+                val_loss    += loss_v.item() * imgs.size(0)
                 val_correct += (logits.argmax(1) == labels).sum().item()
                 val_total   += imgs.size(0)
                 pbar_v.set_postfix(val_acc=f"{val_correct/val_total:.4f}")
+        
+        val_loss /= val_total
         val_acc = val_correct / val_total
 
         scheduler.step()
@@ -132,6 +137,7 @@ def train_classification(args):
     print(f"[Classification] Best val accuracy: {best_val_acc:.4f}")
     if args.summary_file:
         with open(args.summary_file, "a") as f:
+            # Format: Task, Mode, Best Validation, Final Training
             f.write(f"Classification, N/A, {best_val_acc:.4f}, {train_acc:.4f}\n")
 
 
@@ -167,13 +173,14 @@ def train_localization(args):
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
+    best_val_iou = 0.0
     best_val_loss = float("inf")
     os.makedirs("checkpoints", exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
         # ── Train ────────────────────────────────────────────────────────────
         model.train()
-        total_loss, total = 0.0, 0
+        total_loss, total_iou, total = 0.0, 0.0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Loc Train]")
         for batch in pbar:
             imgs  = batch["image"].to(device)
@@ -181,46 +188,58 @@ def train_localization(args):
 
             optimizer.zero_grad()
             pred = model(imgs)
-            loss = mse_loss(pred, bboxes) + iou_loss(pred, bboxes)
+            curr_iou_loss = iou_loss(pred, bboxes)
+            loss = mse_loss(pred, bboxes) + curr_iou_loss
             loss.backward()
             optimizer.step()
 
-            total_loss += loss.item() * imgs.size(0)
-            total      += imgs.size(0)
-            pbar.set_postfix(loss=f"{loss.item():.4f}")
+            batch_size = imgs.size(0)
+            total_loss += loss.item() * batch_size
+            total_iou  += (1.0 - curr_iou_loss.item()) * batch_size
+            total      += batch_size
+            pbar.set_postfix(loss=f"{loss.item():.4f}", iou=f"{1.0 - curr_iou_loss.item():.4f}")
 
         train_loss = total_loss / total
+        train_iou  = total_iou / total
 
         # ── Validate ─────────────────────────────────────────────────────────
         model.eval()
-        val_loss, val_total = 0.0, 0
+        val_loss, val_iou, val_total = 0.0, 0.0, 0
         with torch.no_grad():
             pbar_v = tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Loc Val]")
             for batch in pbar_v:
                 imgs   = batch["image"].to(device)
                 bboxes = batch["bbox"].to(device)
                 pred   = model(imgs)
-                loss_v = mse_loss(pred, bboxes) + iou_loss(pred, bboxes)
-                val_loss  += loss_v.item() * imgs.size(0)
-                val_total += imgs.size(0)
-                pbar_v.set_postfix(val_loss=f"{val_loss/val_total:.4f}")
+                curr_iou_loss_v = iou_loss(pred, bboxes)
+                loss_v = mse_loss(pred, bboxes) + curr_iou_loss_v
+                
+                batch_size_v = imgs.size(0)
+                val_loss  += loss_v.item() * batch_size_v
+                val_iou   += (1.0 - curr_iou_loss_v.item()) * batch_size_v
+                val_total += batch_size_v
+                pbar_v.set_postfix(val_iou=f"{val_iou/val_total:.4f}")
+        
         val_loss /= val_total
+        val_iou  /= val_total
 
         scheduler.step()
         print(f"[Loc] Epoch {epoch:3d}/{args.epochs} | "
-              f"Train Loss {train_loss:.4f} | Val Loss {val_loss:.4f}")
+              f"Train IoU {train_iou:.4f} | Val IoU {val_iou:.4f} | Loss {val_loss:.4f}")
 
         if val_loss < best_val_loss:
             best_val_loss = val_loss
+            best_val_iou  = val_iou
             ckpt_path = args.ckpt_path or "checkpoints/localizer.pth"
             torch.save(model.state_dict(), ckpt_path)
-            print(f"  → Saved best model to {ckpt_path} (val_loss={val_loss:.4f})")
+            print(f"  → Saved best model to {ckpt_path} (val_iou={val_iou:.4f})")
 
-    print(f"[Localization] Best val loss: {best_val_loss:.4f}")
+    print(f"[Localization] Best val IoU: {best_val_iou:.4f}")
     if args.summary_file:
         mode = "Frozen" if args.freeze_encoder else "Fine-tuned"
         with open(args.summary_file, "a") as f:
-            f.write(f"Localization, {mode}, {best_val_loss:.4f}, {train_loss:.4f}\n")
+            # Format: Task, Mode, Best Validation, Final Training
+            f.write(f"Localization, {mode}, {best_val_iou:.4f}, {train_iou:.4f}\n")
 
 
 def train_segmentation(args):
@@ -255,13 +274,14 @@ def train_segmentation(args):
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
+    best_val_dice = 0.0
     best_val_loss = float("inf")
     os.makedirs("checkpoints", exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
         # ── Train ────────────────────────────────────────────────────────────
         model.train()
-        total_loss, total = 0.0, 0
+        total_loss, total_dice, total = 0.0, 0.0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Seg Train]")
         for batch in pbar:
             imgs  = batch["image"].to(device)
@@ -269,46 +289,58 @@ def train_segmentation(args):
 
             optimizer.zero_grad()
             pred = model(imgs)                   # [B, 3, H, W]
-            loss = ce_loss(pred, masks) + dice_loss(pred, masks)
+            curr_dice_loss = dice_loss(pred, masks)
+            loss = ce_loss(pred, masks) + curr_dice_loss
             loss.backward()
             optimizer.step()
 
-            total_loss += loss.item() * imgs.size(0)
-            total      += imgs.size(0)
-            pbar.set_postfix(loss=f"{loss.item():.4f}")
+            batch_size = imgs.size(0)
+            total_loss += loss.item() * batch_size
+            total_dice += (1.0 - curr_dice_loss.item()) * batch_size
+            total      += batch_size
+            pbar.set_postfix(loss=f"{loss.item():.4f}", dice=f"{1.0 - curr_dice_loss.item():.4f}")
 
         train_loss = total_loss / total
+        train_dice = total_dice / total
 
         # ── Validate ─────────────────────────────────────────────────────────
         model.eval()
-        val_loss, val_total = 0.0, 0
+        val_loss, val_dice, val_total = 0.0, 0.0, 0
         with torch.no_grad():
             pbar_v = tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Seg Val]")
             for batch in pbar_v:
                 imgs  = batch["image"].to(device)
                 masks = batch["mask"].to(device)
                 pred  = model(imgs)
-                loss_v = ce_loss(pred, masks) + dice_loss(pred, masks)
-                val_loss  += loss_v.item() * imgs.size(0)
-                val_total += imgs.size(0)
-                pbar_v.set_postfix(val_loss=f"{val_loss/val_total:.4f}")
+                curr_dice_loss_v = dice_loss(pred, masks)
+                loss_v = ce_loss(pred, masks) + curr_dice_loss_v
+                
+                batch_size_v = imgs.size(0)
+                val_loss  += loss_v.item() * batch_size_v
+                val_dice  += (1.0 - curr_dice_loss_v.item()) * batch_size_v
+                val_total += batch_size_v
+                pbar_v.set_postfix(val_dice=f"{val_dice/val_total:.4f}")
+        
         val_loss /= val_total
+        val_dice /= val_total
 
         scheduler.step()
         print(f"[Seg] Epoch {epoch:3d}/{args.epochs} | "
-              f"Train Loss {train_loss:.4f} | Val Loss {val_loss:.4f}")
+              f"Train Dice {train_dice:.4f} | Val Dice {val_dice:.4f} | Loss {val_loss:.4f}")
 
         if val_loss < best_val_loss:
             best_val_loss = val_loss
+            best_val_dice = val_dice
             ckpt_path = args.ckpt_path or "checkpoints/unet.pth"
             torch.save(model.state_dict(), ckpt_path)
-            print(f"  → Saved best model to {ckpt_path} (val_loss={val_loss:.4f})")
+            print(f"  → Saved best model to {ckpt_path} (val_dice={val_dice:.4f})")
 
-    print(f"[Segmentation] Best val loss: {best_val_loss:.4f}")
+    print(f"[Segmentation] Best val Dice: {best_val_dice:.4f}")
     if args.summary_file:
         mode = "Frozen" if args.freeze_encoder else "Fine-tuned"
         with open(args.summary_file, "a") as f:
-            f.write(f"Segmentation, {mode}, {best_val_loss:.4f}, {train_loss:.4f}\n")
+            # Format: Task, Mode, Best Validation, Final Training
+            f.write(f"Segmentation, {mode}, {best_val_dice:.4f}, {train_dice:.4f}\n")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

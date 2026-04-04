@@ -32,10 +32,21 @@ def get_transforms(split: str = "train") -> A.Compose:
     if split == "train":
         transforms = A.Compose(
             [
-                A.Resize(IMAGE_SIZE, IMAGE_SIZE),
+                # Scale up slightly, then take a random 224x224 crop
+                A.Resize(256, 256),
+                A.RandomCrop(IMAGE_SIZE, IMAGE_SIZE),
+                
+                # Geometric morphs
                 A.HorizontalFlip(p=0.5),
-                A.RandomBrightnessContrast(p=0.3),
                 A.Affine(translate_percent=0.05, scale=0.1, rotate=15, p=0.3),
+                
+                # Color/Lighting perturbations
+                A.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1, p=0.4),
+                
+                # Cutout (Drops random black squares natively on the numpy array to prevent cheating on specific features)
+                A.CoarseDropout(max_holes=8, max_height=32, max_width=32, fill_value=0, p=0.5),
+                
+                # Final normalization for VGG
                 A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
                 ToTensorV2(),
             ],

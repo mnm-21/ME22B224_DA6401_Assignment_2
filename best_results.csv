@@ -1,0 +1,5 @@
+Task, Mode, Best Validation, Final Training
+Localization, Frozen, 0.3362, 0.2033
+Segmentation, Frozen, 0.7727, 0.8245
+Localization, Fine-tuned, 0.3408, 0.2323
+Segmentation, Fine-tuned, 0.8053, 0.8438

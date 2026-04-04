@@ -23,3 +23,4 @@ checkpoints/*.pth
 
 .da6401_2/
 queue_training.sh
+First_train.zip
