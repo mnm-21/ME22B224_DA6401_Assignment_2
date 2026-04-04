@@ -25,41 +25,11 @@ def _double_conv(in_ch: int, out_ch: int) -> nn.Sequential:
 class VGG11UNet(nn.Module):
     """U-Net style segmentation network.
 
-    Encoder: VGG11Encoder pre-trained on classification — weights FROZEN
-    (freeze_encoder=True by default).
-    Decoder: Symmetric expansive path using TransposedConvolutions (no
-    bilinear upsample / unpooling) + skip connections via concatenation.
-
-    Encoder weights:  FROZEN (freeze_encoder=True by default).
-    Justification: Identical reasoning to the localizer — the classifier
-    backbone produces general-purpose features that transfer well to
-    segmentation.  Freezing ensures the shared backbone stays identical
-    across all three tasks so the MultiTaskPerceptionModel can use ONE
-    encoder for all heads without any mismatch.
-
-    Loss function choice: Combined CrossEntropyLoss + Dice loss.
-    Justification: CrossEntropy provides stable pixel-wise supervision, while
-    Dice is invariant to class imbalance (background >> foreground) and
-    directly optimises the overlap metric used in evaluation.  Together they
-    yield faster convergence and better segmentation boundaries.
-
-    Upsampling: ConvTranspose2d (stride=2) — learnable, preserves spatial
-    context compared with bilinear interpolation which is parameter-free but
-    blurs features; matches the U-Net spirit of learned upsampling.
-
-    Skip connections: After each upsampling step, the feature map is
-    concatenated (along channel axis) with the corresponding encoder skip map
-    before the double-conv block, propagating fine-grained spatial detail.
-
-    CustomDropout is applied inside the bottleneck double-conv to regularise
-    the most compressed representation.
-
-    VGG11 skip map channels (spatial x encoder side):
-        skip1 → 64   channels  (H/2  × W/2)
-        skip2 → 128  channels  (H/4  × W/4)
-        skip3 → 256  channels  (H/8  × W/8)
-        skip4 → 512  channels  (H/16 × W/16)
-        skip5 → 512  channels  (H/32 × W/32)  ← also = bottleneck
+    Encoder: VGG11Encoder pre-trained on classification (default freeze_encoder=True).
+    Decoder: Symmetric expansive path using ConvTranspose2d upsampling and encoder
+             skip connections for fine spatial details.
+    
+    Loss: Designed to use CrossEntropyLoss + Dice loss.
     """
 
     def __init__(self, num_classes: int = 3, in_channels: int = 3,
@@ -85,12 +55,7 @@ class VGG11UNet(nn.Module):
         # Bottleneck dropout (regularise the most compressed repr)
         self.bottleneck_drop = CustomDropout(p=dropout_p)
 
-        # ------------------------------------------------------------------ #
-        # Decoder blocks.  At each level we:                                  #
-        #   1. ConvTranspose2d(in, in//2, 2, 2)  → upsample x2               #
-        #   2. Concat skip from encoder           → doubles channels          #
-        #   3. double_conv(in//2 + skip_ch, out)  → reduce channels          #
-        # ------------------------------------------------------------------ #
+        # Decoder blocks (Upsample -> Concat -> DoubleConv)
 
         # Level 5 → 4  (bottleneck 512 up → concat skip4 512 → 512)
         self.up5 = nn.ConvTranspose2d(512, 512, kernel_size=2, stride=2)

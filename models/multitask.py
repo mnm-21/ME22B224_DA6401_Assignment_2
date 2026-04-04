@@ -11,24 +11,11 @@ from .layers import CustomDropout
 class MultiTaskPerceptionModel(nn.Module):
     """Shared-backbone multi-task model.
 
-    Architecture: ONE shared VGG11Encoder → THREE task heads in a single
-    forward pass.
-
-    Weight loading strategy:
-    ─────────────────────────────────────────────────────────────────────────
-    Because the localizer and segmenter both freeze their encoders during
-    training (using the classifier's pre-trained backbone), ALL three
-    checkpoints store the SAME encoder weights.
-
-    We therefore load:
-      • self.encoder   ← encoder weights from classifier.pth
-      • self.cls_head  ← classifier head from classifier.pth
-      • self.loc_head  ← regression_head from localizer.pth
-      • seg decoder    ← decoder weights from unet.pth
-
-    The encoder is genuinely shared: every head was trained against the exact
-    same backbone, so there is NO mismatch at inference time.
-    ─────────────────────────────────────────────────────────────────────────
+    Architecture: One shared VGG11Encoder -> Three task heads.
+    
+    Loads pre-trained weights from individual tasks. The encoder weights are 
+    read from the classification checkpoint, as the localization and segmentation
+    tasks used the same frozen backbone.
     """
 
     def __init__(
@@ -51,19 +38,16 @@ class MultiTaskPerceptionModel(nn.Module):
             unet_path: Path to trained unet weights.
         """
         import gdown
-        gdown.download(id="<classifier.pth drive id>", output=classifier_path, quiet=False)
-        gdown.download(id="<localizer.pth drive id>", output=localizer_path, quiet=False)
-        gdown.download(id="<unet.pth drive id>", output=unet_path, quiet=False)
+        gdown.download(id="1vjXAtbqoN9R0PbnqKYihmkSbxDU1d6I4", output=classifier_path, quiet=False)
+        gdown.download(id="1fpRyynDuutYjMWtHiNK04j8VTfKyerO7", output=localizer_path, quiet=False)
+        gdown.download(id="1La8cLwV7dYgQ8pbf0ucxESu4sNTugWzu", output=unet_path, quiet=False)
 
         super().__init__()
 
-        # ── Shared backbone ─────────────────────────────────────────────────
-        # One encoder, shared by all three heads.
-        # Encoder weights come from the classifier checkpoint (all tasks used
-        # this same frozen backbone during their training).
+        # Shared backbone (from classification checkpoint)
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
-        # ── Classification head ──────────────────────────────────────────────
+        # Classification head
         self.cls_head = nn.Sequential(
             nn.AdaptiveAvgPool2d((7, 7)),
             nn.Flatten(),
@@ -78,8 +62,7 @@ class MultiTaskPerceptionModel(nn.Module):
             nn.Linear(4096, num_breeds),
         )
 
-        # ── Localization head ────────────────────────────────────────────────
-        # Trained on top of the frozen classifier backbone.
+        # Localization head
         self.loc_head = nn.Sequential(
             nn.AdaptiveAvgPool2d((7, 7)),
             nn.Flatten(),
@@ -95,8 +78,7 @@ class MultiTaskPerceptionModel(nn.Module):
             nn.ReLU(),
         )
 
-        # ── Segmentation decoder ─────────────────────────────────────────────
-        # Trained on top of the frozen classifier backbone.
+        # Segmentation decoder
         self.bottleneck_drop = CustomDropout(p=0.5)
 
         self.up5 = nn.ConvTranspose2d(512, 512, kernel_size=2, stride=2)
@@ -116,7 +98,7 @@ class MultiTaskPerceptionModel(nn.Module):
 
         self.seg_head = nn.Conv2d(32, seg_classes, kernel_size=1)
 
-        # ── Load pre-trained weights ─────────────────────────────────────────
+        # Load pre-trained weights
         self._load_weights(classifier_path, localizer_path, unet_path)
 
     @staticmethod
@@ -136,20 +118,10 @@ class MultiTaskPerceptionModel(nn.Module):
         localizer_path: str,
         unet_path: str,
     ) -> None:
-        """Load single-task checkpoints into the shared model.
-
-        Loading strategy:
-          - encoder       ← classifier.pth  (the shared frozen backbone)
-          - cls_head      ← classifier.pth  (classification FC layers)
-          - loc_head      ← localizer.pth   (only the regression_head keys)
-          - seg decoder   ← unet.pth        (all decoder / seg_head keys)
-
-        The localizer and unet encoders are also stored in their checkpoints
-        (frozen, identical to classifier.pth), but we only need one copy.
-        """
+        """Load single-task checkpoints into the shared model."""
         map_loc = "cpu"
 
-        # ── Classifier → encoder + cls_head ──────────────────────────────────
+        # Classifier -> encoder + cls_head
         cls_state = torch.load(classifier_path, map_location=map_loc)
 
         enc_state = {
@@ -166,7 +138,7 @@ class MultiTaskPerceptionModel(nn.Module):
         }
         self.cls_head.load_state_dict(cls_head_state, strict=True)
 
-        # ── Localizer → loc_head only ─────────────────────────────────────────
+        # Localizer -> loc_head only
         loc_state = torch.load(localizer_path, map_location=map_loc)
         loc_head_state = {
             k[len("regression_head."):]: v
@@ -175,7 +147,7 @@ class MultiTaskPerceptionModel(nn.Module):
         }
         self.loc_head.load_state_dict(loc_head_state, strict=True)
 
-        # ── UNet → seg decoder only ───────────────────────────────────────────
+        # UNet -> seg decoder only
         unet_state = torch.load(unet_path, map_location=map_loc)
         # Decoder keys in unet.pth:
         #   bottleneck_drop.*, up5.*, dec5.*, up4.*, dec4.*,
@@ -203,16 +175,16 @@ class MultiTaskPerceptionModel(nn.Module):
             2. localization: [B, 4] bounding box tensor.
             3. segmentation: [B, seg_classes, H, W] segmentation logits tensor
         """
-        # ONE encoder forward pass — features are shared across all heads
+        # Shared encoder forward pass
         bottleneck, skips = self.encoder(x, return_features=True)
 
-        # ── Classification ───────────────────────────────────────────────────
+        # Classification
         cls_out = self.cls_head(bottleneck)
 
-        # ── Localization ─────────────────────────────────────────────────────
+        # Localization
         loc_out = self.loc_head(bottleneck)
 
-        # ── Segmentation decoder ─────────────────────────────────────────────
+        # Segmentation decoder
         d = self.bottleneck_drop(bottleneck)
 
         d = self.up5(d)

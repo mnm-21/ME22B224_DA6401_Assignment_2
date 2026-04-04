@@ -25,18 +25,12 @@ VGG11_CFG = [
 class VGG11Encoder(nn.Module):
     """VGG11-style encoder with optional intermediate feature returns.
 
-    Architecture follows the official VGG paper (Simonyan & Zisserman, 2014)
-    with two modernising additions:
-      - BatchNorm2d after every Conv2d (before ReLU): stabilises training and
-        allows higher learning rates.
-      - CustomDropout before each of the two large FC layers in the
-        classifier head (applied only when the encoder is used as a standalone
-        classifier via forward without return_features=True, otherwise the
-        FC head is omitted from this module — it lives in VGG11Classifier).
+    Follows the official VGG paper with two modern additions:
+      - BatchNorm2d after every Conv2d.
+      - CustomDropout in the classifier head (handled in VGG11Classifier).
 
-    Feature maps at the output of each MaxPool stage are captured as skip
-    connections and returned when return_features=True, because the U-Net
-    decoder needs them for feature fusion.
+    Feature maps after each MaxPool stage are captured as skip connections
+    and returned when return_features=True for the U-Net decoder.
     """
 
     # Skip-connection names keyed by pool index (1-indexed)
@@ -61,8 +55,7 @@ class VGG11Encoder(nn.Module):
 
         self.features = nn.Sequential(*layers)
 
-        # Identify the indices of MaxPool layers so we can grab skip features
-        # in forward without breaking nn.Sequential's gradient flow.
+        # Identify MaxPool layers to extract skip features
         self._pool_indices = [
             i for i, m in enumerate(self.features)
             if isinstance(m, nn.MaxPool2d)
@@ -94,7 +87,7 @@ class VGG11Encoder(nn.Module):
                 skip_features[self.SKIP_KEYS[pool_count]] = out
                 pool_count += 1
 
-        # Last skip IS the bottleneck; also return it separately for clarity
+        # Last skip is the bottleneck
         bottleneck = out  # same as skip5
         return bottleneck, skip_features
 

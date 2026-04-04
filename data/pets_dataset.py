@@ -44,7 +44,7 @@ def get_transforms(split: str = "train") -> A.Compose:
                 A.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1, p=0.4),
                 
                 # Cutout (Drops random black squares natively on the numpy array to prevent cheating on specific features)
-                A.CoarseDropout(max_holes=8, max_height=32, max_width=32, fill_value=0, p=0.5),
+                A.CoarseDropout(num_holes_range=(1, 8), hole_height_range=(1, 32), hole_width_range=(1, 32), p=0.5),
                 
                 # Final normalization for VGG
                 A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
@@ -77,25 +77,8 @@ class OxfordIIITPetDataset(Dataset):
 
     Supports all three tasks simultaneously:
       - Classification  : breed label (0–36)
-      - Localization    : head bounding box in [x_center, y_center, w, h]
-                          pixel-space coordinates (after resizing to IMAGE_SIZE)
+      - Localization    : head bounding box in [x_center, y_center, w, h] pixel-space.
       - Segmentation    : trimap mask (1=pet, 2=background, 3=border → 0/1/2)
-
-    Directory layout expected (standard Oxford-IIIT Pet download):
-        root/
-          images/          *.jpg
-          annotations/
-            trimaps/       *.png   (trimap masks, values 1/2/3)
-            xmls/          *.xml   (bounding box annotations)
-            list.txt       (split info)
-            trainval.txt   (train+val filenames)
-            test.txt       (test filenames)
-
-    Args:
-        root:  Path to the dataset root directory.
-        split: 'train', 'val', or 'test'.
-        val_fraction: Fraction of trainval to use as validation.
-        transform: Optional custom Albumentations transform pipeline.
     """
 
     def __init__(

@@ -11,26 +11,10 @@ from .layers import CustomDropout
 class VGG11Localizer(nn.Module):
     """VGG11-based localizer.
 
-    The convolutional backbone (VGG11Encoder) acts as a frozen feature extractor
-    pre-trained on classification, and only the regression head is trained.
-
-    Encoder weights:  FROZEN (freeze_encoder=True by default).
-    Justification: The classifier backbone already learns rich low-level and
-    mid-level feature representations that generalise well to localisation.
-    Freezing it avoids catastrophic forgetting of the shared representation
-    and means the same encoder weights can be re-used in the shared-backbone
-    MultiTaskPerceptionModel without any mismatch between what the regression
-    head was trained with and what it will be used with at inference time.
-
-    Regression head design:
-      - AdaptiveAvgPool → flat vector (same as classifier)
-      - Two hidden FC layers with BatchNorm1d + ReLU + CustomDropout for
-        regularisation and stable gradients.
-      - Final FC → 4 linear units:  [x_center, y_center, width, height].
-      - ReLU on output ensures positivity of all coordinates; the raw magnitudes
-        are in pixel space (not normalised).  Because VGG11 expects 224×224
-        inputs, the network implicitly learns to predict coordinates in the
-        range [0, 224].
+    Encoder: VGG11Encoder pre-trained on classification (default freeze_encoder=True).
+    Regression Head: Custom FC network predicting [x_center, y_center, width, height].
+    
+    The final ReLU ensures bounding box coordinates remain non-negative (pixel space).
     """
 
     def __init__(self, in_channels: int = 3, dropout_p: float = 0.5,
