@@ -53,7 +53,10 @@ def preprocess(img_path: str) -> torch.Tensor:
 def run_inference(model: MultiTaskPerceptionModel, img_tensor: torch.Tensor, device: torch.device):
     model.eval()
     img_tensor = img_tensor.to(device)
-    cls_logits, loc_pred, seg_logits = model(img_tensor)
+    outputs = model(img_tensor)
+    cls_logits = outputs["classification"]
+    loc_pred = outputs["localization"]
+    seg_logits = outputs["segmentation"]
 
     breed_idx   = cls_logits.argmax(dim=1).item()
     bbox        = loc_pred[0].cpu().numpy()           # [cx, cy, w, h]

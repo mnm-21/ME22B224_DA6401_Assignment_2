@@ -170,10 +170,10 @@ class MultiTaskPerceptionModel(nn.Module):
         Args:
             x: Input tensor of shape [B, in_channels, H, W].
         Returns:
-            A tuple containing:
-            1. classification: [B, num_breeds] logits tensor.
-            2. localization: [B, 4] bounding box tensor.
-            3. segmentation: [B, seg_classes, H, W] segmentation logits tensor
+            A dictionary containing:
+            - "classification": [B, num_breeds] logits tensor.
+            - "localization": [B, 4] bounding box tensor.
+            - "segmentation": [B, seg_classes, H, W] segmentation logits tensor.
         """
         # Shared encoder forward pass
         bottleneck, skips = self.encoder(x, return_features=True)
@@ -207,4 +207,8 @@ class MultiTaskPerceptionModel(nn.Module):
         d = self.dec1(d)
         seg_out = self.seg_head(d)
 
-        return cls_out, loc_out, seg_out
+        return {
+            "classification": cls_out,
+            "localization": loc_out,
+            "segmentation": seg_out,
+        }
