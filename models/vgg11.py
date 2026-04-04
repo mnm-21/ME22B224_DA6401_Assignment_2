@@ -1,5 +1,4 @@
-"""VGG11 encoder
-"""
+"""VGG11 encoder."""
 
 from typing import Dict, Tuple, Union
 
@@ -9,10 +8,8 @@ import torch.nn as nn
 from .layers import CustomDropout
 
 
-# ---------------------------------------------------------------------------
-# VGG11 convolutional configuration (VGG paper Table 1, column 'A'):
-# Each entry is (out_channels, kernel=3, padding=1); 'M' = MaxPool2d
-# ---------------------------------------------------------------------------
+# VGG11 configuration from Table 1, config A in the paper.
+# Each integer is an output channel count. "M" means max pooling.
 VGG11_CFG = [
     64, 'M',
     128, 'M',
@@ -26,14 +23,14 @@ class VGG11Encoder(nn.Module):
     """VGG11-style encoder with optional intermediate feature returns.
 
     Follows the official VGG paper with two modern additions:
-      - BatchNorm2d after every Conv2d.
+      - BatchNorm2d after every Conv2d
       - CustomDropout in the classifier head (handled in VGG11Classifier).
 
     Feature maps after each MaxPool stage are captured as skip connections
     and returned when return_features=True for the U-Net decoder.
     """
 
-    # Skip-connection names keyed by pool index (1-indexed)
+    # Names for the feature maps saved after each pooling layer.
     SKIP_KEYS = ["skip1", "skip2", "skip3", "skip4", "skip5"]
 
     def __init__(self, in_channels: int = 3):
@@ -55,7 +52,7 @@ class VGG11Encoder(nn.Module):
 
         self.features = nn.Sequential(*layers)
 
-        # Identify MaxPool layers to extract skip features
+        # Track max-pool layers so skip features can be collected.
         self._pool_indices = [
             i for i, m in enumerate(self.features)
             if isinstance(m, nn.MaxPool2d)
@@ -73,7 +70,7 @@ class VGG11Encoder(nn.Module):
         Returns:
             - if return_features=False: bottleneck feature tensor [B, 512, H/32, W/32].
             - if return_features=True: (bottleneck, feature_dict) where feature_dict
-              contains 'skip1'..'skip5' — the output after each MaxPool block.
+              contains 'skip1'..'skip5', one entry per max-pool block.
         """
         if not return_features:
             return self.features(x)
@@ -87,12 +84,8 @@ class VGG11Encoder(nn.Module):
                 skip_features[self.SKIP_KEYS[pool_count]] = out
                 pool_count += 1
 
-        # Last skip is the bottleneck
+        # The last pooled feature map is also the bottleneck.
         bottleneck = out  # same as skip5
         return bottleneck, skip_features
-
-
-# ---------------------------------------------------------------------------
-# Alias required by the autograder:  from models.vgg11 import VGG11
-# ---------------------------------------------------------------------------
+# Alias required by the autograder: from models.vgg11 import VGG11
 VGG11 = VGG11Encoder

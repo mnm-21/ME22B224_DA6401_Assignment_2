@@ -1,5 +1,4 @@
-"""Custom IoU loss 
-"""
+"""Custom IoU loss."""
 
 import torch
 import torch.nn as nn
@@ -13,11 +12,11 @@ class IoULoss(nn.Module):
     Loss is in range [0, 1].
 
     Design choice for reduction:
-        - "mean" (default): average IoU loss over the batch — gives stable
+        - "mean" (default): average IoU loss over the batch and keeps
           gradient signal regardless of batch size.
-        - "sum": total IoU loss over the batch — can be useful when combining
+        - "sum": total IoU loss over the batch and can be useful when combining
           with other losses that are not reduced.
-        - "none": returns per-sample IoU loss tensor — useful for debugging or
+        - "none": returns per-sample IoU loss values for debugging or
           custom weighting.
     """
 
@@ -47,7 +46,7 @@ class IoULoss(nn.Module):
         Returns:
             Scalar IoU loss (if reduction != 'none') or [B] per-sample loss.
         """
-        # Convert (cx, cy, w, h) -> (x1, y1, x2, y2)
+        # Convert (cx, cy, w, h) to corner coordinates.
         pred_x1 = pred_boxes[:, 0] - pred_boxes[:, 2] / 2
         pred_y1 = pred_boxes[:, 1] - pred_boxes[:, 3] / 2
         pred_x2 = pred_boxes[:, 0] + pred_boxes[:, 2] / 2

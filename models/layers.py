@@ -1,5 +1,4 @@
-"""Reusable custom layers 
-"""
+"""Reusable custom layers."""
 
 import torch
 import torch.nn as nn
@@ -38,7 +37,7 @@ class CustomDropout(nn.Module):
         if not self.training or self.p == 0.0:
             return x
 
-        # Generate a binary mask: 1 with probability (1-p), 0 with probability p
+        # Keep each element with probability (1 - p).
         mask = (torch.rand_like(x) > self.p).float()
 
         # Inverted dropout scaling so expected value is preserved

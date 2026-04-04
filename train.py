@@ -22,9 +22,7 @@ from models.segmentation import VGG11UNet
 from losses.iou_loss import IoULoss
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-#  Helpers
-# ──────────────────────────────────────────────────────────────────────────────
+# Helpers
 
 def get_device() -> torch.device:
     if torch.cuda.is_available():
@@ -53,9 +51,7 @@ def dice_loss(pred: torch.Tensor, target: torch.Tensor, eps: float = 1e-6) -> to
     return 1.0 - dice.mean()
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-#  Per-task training loops
-# ──────────────────────────────────────────────────────────────────────────────
+# Per-task training loops
 
 def train_classification(args):
     device = get_device()
@@ -79,7 +75,7 @@ def train_classification(args):
     os.makedirs("checkpoints", exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
-        # ── Train ────────────────────────────────────────────────────────────
+        # Training loop.
         model.train()
         total_loss, correct, total = 0.0, 0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Train]")
@@ -104,7 +100,7 @@ def train_classification(args):
         train_loss = total_loss / total
         train_acc  = correct / total
 
-        # ── Validate ─────────────────────────────────────────────────────────
+        # Validation loop.
         model.eval()
         val_loss, val_correct, val_total = 0.0, 0, 0
         with torch.no_grad():
@@ -132,7 +128,7 @@ def train_classification(args):
             best_val_acc = val_acc
             ckpt_path = args.ckpt_path or "checkpoints/classifier.pth"
             torch.save(model.state_dict(), ckpt_path)
-            print(f"  → Saved best model to {ckpt_path} (val_acc={val_acc:.4f})")
+            print(f"Saved best model to {ckpt_path} (val_acc={val_acc:.4f})")
 
     print(f"[Classification] Best val accuracy: {best_val_acc:.4f}")
     if args.summary_file:
@@ -159,14 +155,14 @@ def train_localization(args):
         freeze_encoder=args.freeze_encoder
     ).to(device)
 
-    # Optionally initialise encoder from a pre-trained classifier checkpoint
+    # Optionally initialize the encoder from the classifier checkpoint.
     cls_ckpt = "checkpoints/classifier.pth"
     if os.path.exists(cls_ckpt):
         cls_state = torch.load(cls_ckpt, map_location="cpu")
         enc_state = {k.replace("encoder.", "", 1): v
                      for k, v in cls_state.items() if k.startswith("encoder.")}
         model.encoder.load_state_dict(enc_state, strict=True)
-        print("  → Encoder initialised from classifier.pth")
+        print("Initialized encoder from classifier.pth")
 
     mse_loss = nn.MSELoss()
     iou_loss = IoULoss(reduction="mean")
@@ -178,7 +174,7 @@ def train_localization(args):
     os.makedirs("checkpoints", exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
-        # ── Train ────────────────────────────────────────────────────────────
+        # Training loop.
         model.train()
         total_loss, total_iou, total = 0.0, 0.0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Loc Train]")
@@ -202,7 +198,7 @@ def train_localization(args):
         train_loss = total_loss / total
         train_iou  = total_iou / total
 
-        # ── Validate ─────────────────────────────────────────────────────────
+        # Validation loop.
         model.eval()
         val_loss, val_iou, val_total = 0.0, 0.0, 0
         with torch.no_grad():
@@ -232,7 +228,7 @@ def train_localization(args):
             best_val_iou  = val_iou
             ckpt_path = args.ckpt_path or "checkpoints/localizer.pth"
             torch.save(model.state_dict(), ckpt_path)
-            print(f"  → Saved best model to {ckpt_path} (val_iou={val_iou:.4f})")
+            print(f"Saved best model to {ckpt_path} (val_iou={val_iou:.4f})")
 
     print(f"[Localization] Best val IoU: {best_val_iou:.4f}")
     if args.summary_file:
@@ -261,14 +257,14 @@ def train_segmentation(args):
         freeze_encoder=args.freeze_encoder
     ).to(device)
 
-    # Optionally initialise encoder from a pre-trained classifier checkpoint
+    # Optionally initialize the encoder from the classifier checkpoint.
     cls_ckpt = "checkpoints/classifier.pth"
     if os.path.exists(cls_ckpt):
         cls_state = torch.load(cls_ckpt, map_location="cpu")
         enc_state = {k.replace("encoder.", "", 1): v
                      for k, v in cls_state.items() if k.startswith("encoder.")}
         model.encoder.load_state_dict(enc_state, strict=True)
-        print("  → Encoder initialised from classifier.pth")
+        print("Initialized encoder from classifier.pth")
 
     ce_loss  = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
@@ -279,7 +275,7 @@ def train_segmentation(args):
     os.makedirs("checkpoints", exist_ok=True)
 
     for epoch in range(1, args.epochs + 1):
-        # ── Train ────────────────────────────────────────────────────────────
+        # Training loop.
         model.train()
         total_loss, total_dice, total = 0.0, 0.0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Seg Train]")
@@ -303,7 +299,7 @@ def train_segmentation(args):
         train_loss = total_loss / total
         train_dice = total_dice / total
 
-        # ── Validate ─────────────────────────────────────────────────────────
+        # Validation loop.
         model.eval()
         val_loss, val_dice, val_total = 0.0, 0.0, 0
         with torch.no_grad():
@@ -333,7 +329,7 @@ def train_segmentation(args):
             best_val_dice = val_dice
             ckpt_path = args.ckpt_path or "checkpoints/unet.pth"
             torch.save(model.state_dict(), ckpt_path)
-            print(f"  → Saved best model to {ckpt_path} (val_dice={val_dice:.4f})")
+            print(f"Saved best model to {ckpt_path} (val_dice={val_dice:.4f})")
 
     print(f"[Segmentation] Best val Dice: {best_val_dice:.4f}")
     if args.summary_file:
@@ -343,9 +339,7 @@ def train_segmentation(args):
             f.write(f"Segmentation, {mode}, {best_val_dice:.4f}, {train_dice:.4f}\n")
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-#  Main
-# ──────────────────────────────────────────────────────────────────────────────
+# Main
 
 def parse_args():
     p = argparse.ArgumentParser(description="Train one of the three tasks.")
@@ -360,15 +354,15 @@ def parse_args():
     p.add_argument("--dropout_p",  type=float, default=0.5)
     p.add_argument("--workers",    type=int,   default=8)
     
-    # Argparse boolean toggle for freezing encoder
+    # Boolean flag for freezing the encoder.
     p.add_argument('--freeze_encoder', action=argparse.BooleanOptionalAction, default=True,
                    help="Whether to freeze the backbone during localization/segmentation training. Default is True. Use --no-freeze_encoder to finetune.")
                    
-    # Output checkpoint path
+    # Optional output checkpoint path.
     p.add_argument("--ckpt_path", type=str, default=None,
                    help="Path to save the best model. Defaults to per-task default if not set.")
                    
-    # Summary file for queue runs
+    # Optional summary file for batched runs.
     p.add_argument("--summary_file", type=str, default=None,
                    help="Path to a CSV file to append the best results.")
                    

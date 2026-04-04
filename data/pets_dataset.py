@@ -1,5 +1,4 @@
-"""Dataset skeleton for Oxford-IIIT Pet.
-"""
+"""Dataset loader for Oxford-IIIT Pet."""
 
 import os
 import numpy as np
@@ -11,7 +10,7 @@ import albumentations as A
 from albumentations.pytorch import ToTensorV2
 
 
-# ImageNet-style normalisation (standard for VGG11-input preprocessing)
+# Standard ImageNet normalization used with VGG-style models.
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD  = (0.229, 0.224, 0.225)
 
@@ -75,10 +74,10 @@ def get_transforms(split: str = "train") -> A.Compose:
 class OxfordIIITPetDataset(Dataset):
     """Oxford-IIIT Pet multi-task dataset loader.
 
-    Supports all three tasks simultaneously:
-      - Classification  : breed label (0–36)
-      - Localization    : head bounding box in [x_center, y_center, w, h] pixel-space.
-      - Segmentation    : trimap mask (1=pet, 2=background, 3=border → 0/1/2)
+    Supports all three tasks at once:
+      - Classification: breed label (0-36)
+      - Localization: head bounding box in [x_center, y_center, w, h] pixel space
+      - Segmentation: trimap mask (1=pet, 2=background, 3=border mapped to 0/1/2)
     """
 
     def __init__(
@@ -93,7 +92,7 @@ class OxfordIIITPetDataset(Dataset):
         self.split = split
         self.transform = transform or get_transforms(split)
 
-        # Build class name → index mapping from list.txt
+        # Build the class-name-to-index mapping from list.txt.
         list_txt = os.path.join(root, "annotations", "list.txt")
         self.class_to_idx = {}
         self.idx_to_class = {}
@@ -105,7 +104,7 @@ class OxfordIIITPetDataset(Dataset):
                 if line.startswith("#") or not line:
                     continue
                 parts = line.split()
-                # Format: Image CLASS-ID SPECIES BREED-ID
+                # Each row is: image class-id species breed-id
                 stem = parts[0]           # e.g. Abyssinian_1
                 class_id = int(parts[1]) - 1  # 0-indexed
                 breed = "_".join(stem.split("_")[:-1])
@@ -164,27 +163,27 @@ class OxfordIIITPetDataset(Dataset):
     def __getitem__(self, idx: int):
         stem, class_id = self.samples[idx]
 
-        # ── Image ───────────────────────────────────────────────────────────
+        # Load image.
         img_path = os.path.join(self.root, "images", stem + ".jpg")
         image = np.array(Image.open(img_path).convert("RGB"))
         orig_h, orig_w = image.shape[:2]
 
-        # ── Bounding box ─────────────────────────────────────────────────────
+        # Load bounding box.
         bbox_xyxy = self._load_bbox_xml(stem)
         has_bbox = bbox_xyxy is not None
         if not has_bbox:
             # Fallback: use full image
             bbox_xyxy = [0.0, 0.0, float(orig_w), float(orig_h)]
 
-        # ── Mask ─────────────────────────────────────────────────────────────
+        # Load trimap mask.
         mask_path = os.path.join(self.root, "annotations", "trimaps", stem + ".png")
         if os.path.exists(mask_path):
             mask = np.array(Image.open(mask_path))
-            mask = (mask - 1).astype(np.int64)  # 1/2/3 → 0/1/2
+            mask = (mask - 1).astype(np.int64)  # Map 1/2/3 to 0/1/2.
         else:
             mask = np.zeros((orig_h, orig_w), dtype=np.int64)
 
-        # ── Albumentations transform ──────────────────────────────────────────
+        # Apply the same transform to the image, mask, and box.
         transformed = self.transform(
             image=image,
             mask=mask.astype(np.uint8),
@@ -192,7 +191,7 @@ class OxfordIIITPetDataset(Dataset):
             bbox_labels=[0],
         )
         image_t = transformed["image"]        # [3, H, W] float tensor
-        # Use torch.as_tensor().detach().clone() to avoid UserWarning about copy constructing from a tensor
+        # Avoid the warning about constructing a tensor from a tensor.
         mask_t  = torch.as_tensor(transformed["mask"], dtype=torch.long).clone().detach()
 
         # Convert bbox back to (cx, cy, w, h) in pixel space after resize

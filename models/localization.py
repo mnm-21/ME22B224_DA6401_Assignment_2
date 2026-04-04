@@ -1,5 +1,4 @@
-"""Localization modules
-"""
+"""Localization model components."""
 
 import torch
 import torch.nn as nn
@@ -11,8 +10,8 @@ from .layers import CustomDropout
 class VGG11Localizer(nn.Module):
     """VGG11-based localizer.
 
-    Encoder: VGG11Encoder pre-trained on classification (default freeze_encoder=True).
-    Regression Head: Custom FC network predicting [x_center, y_center, width, height].
+    Encoder: VGG11Encoder initialized from classification weights by default.
+    Regression head: predicts [x_center, y_center, width, height].
     
     The final ReLU ensures bounding box coordinates remain non-negative (pixel space).
     """
@@ -25,9 +24,8 @@ class VGG11Localizer(nn.Module):
         Args:
             in_channels: Number of input channels.
             dropout_p: Dropout probability for the localization head.
-            freeze_encoder: If True (default), freeze backbone weights so only
-                            the regression head is trained.  Set to False to
-                            fine-tune the full network.
+            freeze_encoder: If True, only the regression head is trained.
+                            Set to False to fine-tune the full network.
         """
         super().__init__()
         self.encoder = VGG11Encoder(in_channels=in_channels)
@@ -57,8 +55,8 @@ class VGG11Localizer(nn.Module):
             x: Input tensor of shape [B, in_channels, H, W].
 
         Returns:
-            Bounding box coordinates [B, 4] in (x_center, y_center, width, height)
-            format in original image pixel space (not normalized values).
+            Bounding box coordinates [B, 4] in
+            (x_center, y_center, width, height) pixel format.
         """
         features = self.encoder(x, return_features=False)
         return self.regression_head(features)

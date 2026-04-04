@@ -1,5 +1,4 @@
-"""Segmentation model
-"""
+"""Segmentation model."""
 
 import torch
 import torch.nn as nn
@@ -8,9 +7,7 @@ from .vgg11 import VGG11Encoder
 from .layers import CustomDropout
 
 
-# ---------------------------------------------------------------------------
-# Helper: a double-conv block used throughout the decoder
-# ---------------------------------------------------------------------------
+# Small helper used in each decoder stage.
 def _double_conv(in_ch: int, out_ch: int) -> nn.Sequential:
     return nn.Sequential(
         nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1),
@@ -25,7 +22,7 @@ def _double_conv(in_ch: int, out_ch: int) -> nn.Sequential:
 class VGG11UNet(nn.Module):
     """U-Net style segmentation network.
 
-    Encoder: VGG11Encoder pre-trained on classification (default freeze_encoder=True).
+    Encoder: VGG11Encoder initialized from classification weights by default.
     Decoder: Symmetric expansive path using ConvTranspose2d upsampling and encoder
              skip connections for fine spatial details.
     
@@ -52,32 +49,32 @@ class VGG11UNet(nn.Module):
             for param in self.encoder.parameters():
                 param.requires_grad = False
 
-        # Bottleneck dropout (regularise the most compressed repr)
+        # Regularize the bottleneck features.
         self.bottleneck_drop = CustomDropout(p=dropout_p)
 
-        # Decoder blocks (Upsample -> Concat -> DoubleConv)
+        # Decoder blocks: upsample, concatenate the matching skip, then refine.
 
-        # Level 5 → 4  (bottleneck 512 up → concat skip4 512 → 512)
+        # From bottleneck to the skip4 resolution.
         self.up5 = nn.ConvTranspose2d(512, 512, kernel_size=2, stride=2)
         self.dec5 = _double_conv(512 + 512, 512)
 
-        # Level 4 → 3  (512 up → concat skip3 256 → 256)
+        # From skip4 resolution to skip3 resolution.
         self.up4 = nn.ConvTranspose2d(512, 256, kernel_size=2, stride=2)
         self.dec4 = _double_conv(256 + 256, 256)
 
-        # Level 3 → 2  (256 up → concat skip2 128 → 128)
+        # From skip3 resolution to skip2 resolution.
         self.up3 = nn.ConvTranspose2d(256, 128, kernel_size=2, stride=2)
         self.dec3 = _double_conv(128 + 128, 128)
 
-        # Level 2 → 1  (128 up → concat skip1 64 → 64)
+        # From skip2 resolution to skip1 resolution.
         self.up2 = nn.ConvTranspose2d(128, 64, kernel_size=2, stride=2)
         self.dec2 = _double_conv(64 + 64, 64)
 
-        # Level 1 → full resolution  (64 up → no skip → 32)
+        # Final upsampling back to full resolution.
         self.up1 = nn.ConvTranspose2d(64, 32, kernel_size=2, stride=2)
         self.dec1 = _double_conv(32, 32)
 
-        # Final 1×1 conv to produce per-pixel class logits
+        # Final 1x1 conv for per-pixel logits.
         self.head = nn.Conv2d(32, num_classes, kernel_size=1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -89,14 +86,12 @@ class VGG11UNet(nn.Module):
             Segmentation logits [B, num_classes, H, W].
         """
         bottleneck, skips = self.encoder(x, return_features=True)
-        # skips: {skip1: [B,64,H/2,W/2], skip2: [B,128,H/4,W/4],
-        #         skip3: [B,256,H/8,W/8], skip4: [B,512,H/16,W/16],
-        #         skip5: [B,512,H/32,W/32]}
+        # skip1..skip5 hold the pooled feature maps from each encoder stage.
 
-        # Apply dropout to bottleneck
+        # Apply dropout at the bottleneck.
         d = self.bottleneck_drop(bottleneck)
 
-        # Decoder
+        # Decoder path.
         d = self.up5(d)                                  # [B, 512, H/16, W/16]
         d = torch.cat([d, skips["skip4"]], dim=1)        # [B, 512+512, ...]
         d = self.dec5(d)                                 # [B, 512, H/16, W/16]

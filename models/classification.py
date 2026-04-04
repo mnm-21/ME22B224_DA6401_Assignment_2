@@ -1,5 +1,4 @@
-"""Classification components
-"""
+"""Classification model components."""
 
 import torch
 import torch.nn as nn
@@ -9,10 +8,10 @@ from .layers import CustomDropout
 
 
 class VGG11Classifier(nn.Module):
-    """Classifier combining a VGG11Encoder backbone and a fully connected head.
+    """VGG11 classifier with a fully connected prediction head.
 
-    Uses Adaptive Average Pooling to handle variable input sizes, and adds
-    BatchNorm1d and CustomDropout to the dense layers to regularize weights.
+    Uses adaptive average pooling to handle variable input sizes, and adds
+    BatchNorm1d and CustomDropout in the dense layers.
     Outputs raw class logits.
     """
 
