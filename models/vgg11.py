@@ -5,15 +5,22 @@ from typing import Dict, Tuple, Union
 import torch
 import torch.nn as nn
 
-
 # VGG11 configuration from Table 1, config A in the paper.
 # Each integer is an output channel count. "M" means max pooling.
 VGG11_CFG = [
-    64, 'M',
-    128, 'M',
-    256, 256, 'M',
-    512, 512, 'M',
-    512, 512, 'M',
+    64,
+    "M",
+    128,
+    "M",
+    256,
+    256,
+    "M",
+    512,
+    512,
+    "M",
+    512,
+    512,
+    "M",
 ]
 
 
@@ -38,7 +45,7 @@ class VGG11Encoder(nn.Module):
         layers = []
         in_ch = in_channels
         for v in VGG11_CFG:
-            if v == 'M':
+            if v == "M":
                 layers.append(nn.MaxPool2d(kernel_size=2, stride=2))
             else:
                 layers += [
@@ -52,8 +59,7 @@ class VGG11Encoder(nn.Module):
 
         # Track max-pool layers so skip features can be collected.
         self._pool_indices = [
-            i for i, m in enumerate(self.features)
-            if isinstance(m, nn.MaxPool2d)
+            i for i, m in enumerate(self.features) if isinstance(m, nn.MaxPool2d)
         ]
 
     def forward(
@@ -85,5 +91,7 @@ class VGG11Encoder(nn.Module):
         # The last pooled feature map is also the bottleneck.
         bottleneck = out  # same as skip5
         return bottleneck, skip_features
+
+
 # Alias required by the autograder: from models.vgg11 import VGG11
 VGG11 = VGG11Encoder

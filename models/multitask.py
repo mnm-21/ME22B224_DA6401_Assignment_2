@@ -11,7 +11,7 @@ class MultiTaskPerceptionModel(nn.Module):
     """Shared-backbone multi-task model.
 
     One shared VGG11 encoder with three task heads.
-    
+
     Loads pre-trained weights from the single-task models. The encoder weights are
     read from the classification checkpoint, as the localization and segmentation
     tasks used the same frozen backbone.
@@ -37,9 +37,16 @@ class MultiTaskPerceptionModel(nn.Module):
             unet_path: Path to trained unet weights.
         """
         import gdown
-        gdown.download(id="1vjXAtbqoN9R0PbnqKYihmkSbxDU1d6I4", output=classifier_path, quiet=False)
-        gdown.download(id="1fpRyynDuutYjMWtHiNK04j8VTfKyerO7", output=localizer_path, quiet=False)
-        gdown.download(id="1La8cLwV7dYgQ8pbf0ucxESu4sNTugWzu", output=unet_path, quiet=False)
+
+        gdown.download(
+            id="1vjXAtbqoN9R0PbnqKYihmkSbxDU1d6I4", output=classifier_path, quiet=False
+        )
+        gdown.download(
+            id="1fpRyynDuutYjMWtHiNK04j8VTfKyerO7", output=localizer_path, quiet=False
+        )
+        gdown.download(
+            id="1La8cLwV7dYgQ8pbf0ucxESu4sNTugWzu", output=unet_path, quiet=False
+        )
 
         super().__init__()
 
@@ -160,14 +167,23 @@ class MultiTaskPerceptionModel(nn.Module):
         #   bottleneck_drop.*, up5.*, dec5.*, up4.*, dec4.*,
         #   up3.*, dec3.*, up2.*, dec2.*, up1.*, dec1.*, head.*
         decoder_prefixes = {
-            "bottleneck_drop", "up5", "dec5", "up4", "dec4",
-            "up3", "dec3", "up2", "dec2", "up1", "dec1",
+            "bottleneck_drop",
+            "up5",
+            "dec5",
+            "up4",
+            "dec4",
+            "up3",
+            "dec3",
+            "up2",
+            "dec2",
+            "up1",
+            "dec1",
         }
         seg_state = {}
         for k, v in unet_state.items():
             if k.startswith("head."):
                 # unet saves "head.*"; multitask calls it "seg_head.*"
-                seg_state["seg_head." + k[len("head."):]] = v
+                seg_state["seg_head." + k[len("head.") :]] = v
             elif any(k.startswith(pfx + ".") for pfx in decoder_prefixes):
                 seg_state[k] = v
         self.load_state_dict(seg_state, strict=False)

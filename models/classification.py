@@ -15,7 +15,9 @@ class VGG11Classifier(nn.Module):
     Outputs raw class logits.
     """
 
-    def __init__(self, num_classes: int = 37, in_channels: int = 3, dropout_p: float = 0.5):
+    def __init__(
+        self, num_classes: int = 37, in_channels: int = 3, dropout_p: float = 0.5
+    ):
         """
         Initialize the VGG11Classifier model.
         Args:

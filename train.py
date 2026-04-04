@@ -23,7 +23,7 @@ from losses.iou_loss import IoULoss
 
 
 def make_loaders(args, device: torch.device):
-    use_pin = (device.type != "mps")
+    use_pin = device.type != "mps"
     train_ds = OxfordIIITPetDataset(args.data_root, split="train")
     val_ds = OxfordIIITPetDataset(args.data_root, split="val")
 
@@ -45,7 +45,9 @@ def make_loaders(args, device: torch.device):
     return train_loader, val_loader
 
 
-def load_encoder_from_classifier(encoder: nn.Module, ckpt_path: str = "checkpoints/classifier.pth"):
+def load_encoder_from_classifier(
+    encoder: nn.Module, ckpt_path: str = "checkpoints/classifier.pth"
+):
     if not os.path.exists(ckpt_path):
         return
 
@@ -61,6 +63,7 @@ def load_encoder_from_classifier(encoder: nn.Module, ckpt_path: str = "checkpoin
 
 # Helpers
 
+
 def get_device() -> torch.device:
     if torch.cuda.is_available():
         return torch.device("cuda")
@@ -69,7 +72,9 @@ def get_device() -> torch.device:
     return torch.device("cpu")
 
 
-def dice_loss(pred: torch.Tensor, target: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+def dice_loss(
+    pred: torch.Tensor, target: torch.Tensor, eps: float = 1e-6
+) -> torch.Tensor:
     """Soft Dice loss for multiclass segmentation.
 
     Args:
@@ -77,18 +82,19 @@ def dice_loss(pred: torch.Tensor, target: torch.Tensor, eps: float = 1e-6) -> to
         target: [B, H, W] long class indices.
     """
     num_classes = pred.shape[1]
-    probs = torch.softmax(pred, dim=1)                # [B, C, H, W]
+    probs = torch.softmax(pred, dim=1)  # [B, C, H, W]
     target_one_hot = torch.zeros_like(probs)
     target_one_hot.scatter_(1, target.unsqueeze(1), 1)  # [B, C, H, W]
 
     dims = (0, 2, 3)
     intersection = (probs * target_one_hot).sum(dim=dims)
-    cardinality  = (probs + target_one_hot).sum(dim=dims)
+    cardinality = (probs + target_one_hot).sum(dim=dims)
     dice = (2.0 * intersection + eps) / (cardinality + eps)
     return 1.0 - dice.mean()
 
 
 # Per-task training loops
+
 
 def train_classification(args):
     device = get_device()
@@ -110,7 +116,7 @@ def train_classification(args):
         total_loss, correct, total = 0.0, 0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Train]")
         for batch in pbar:
-            imgs   = batch["image"].to(device)
+            imgs = batch["image"].to(device)
             labels = batch["label"].to(device)
 
             optimizer.zero_grad()
@@ -124,11 +130,11 @@ def train_classification(args):
             acc = (logits.argmax(1) == labels).sum().item()
             correct += acc
             total += batch_size
-            
+
             pbar.set_postfix(loss=f"{loss.item():.4f}", acc=f"{acc/batch_size:.4f}")
 
         train_loss = total_loss / total
-        train_acc  = correct / total
+        train_acc = correct / total
 
         # Validation loop.
         model.eval()
@@ -136,23 +142,25 @@ def train_classification(args):
         with torch.no_grad():
             pbar_v = tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Val]")
             for batch in pbar_v:
-                imgs   = batch["image"].to(device)
+                imgs = batch["image"].to(device)
                 labels = batch["label"].to(device)
                 logits = model(imgs)
-                
+
                 loss_v = criterion(logits, labels)
-                val_loss    += loss_v.item() * imgs.size(0)
+                val_loss += loss_v.item() * imgs.size(0)
                 val_correct += (logits.argmax(1) == labels).sum().item()
-                val_total   += imgs.size(0)
+                val_total += imgs.size(0)
                 pbar_v.set_postfix(val_acc=f"{val_correct/val_total:.4f}")
-        
+
         val_loss /= val_total
         val_acc = val_correct / val_total
 
         scheduler.step()
 
-        print(f"[Cls] Epoch {epoch:3d}/{args.epochs} | "
-              f"Loss {train_loss:.4f} | Train Acc {train_acc:.4f} | Val Acc {val_acc:.4f}")
+        print(
+            f"[Cls] Epoch {epoch:3d}/{args.epochs} | "
+            f"Loss {train_loss:.4f} | Train Acc {train_acc:.4f} | Val Acc {val_acc:.4f}"
+        )
 
         if val_acc > best_val_acc:
             best_val_acc = val_acc
@@ -174,8 +182,7 @@ def train_localization(args):
     train_loader, val_loader = make_loaders(args, device)
 
     model = VGG11Localizer(
-        dropout_p=args.dropout_p,
-        freeze_encoder=args.freeze_encoder
+        dropout_p=args.dropout_p, freeze_encoder=args.freeze_encoder
     ).to(device)
 
     # Optionally initialize the encoder from the classifier checkpoint.
@@ -196,8 +203,8 @@ def train_localization(args):
         total_loss, total_iou, total = 0.0, 0.0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Loc Train]")
         for batch in pbar:
-            imgs  = batch["image"].to(device)
-            bboxes = batch["bbox"].to(device)     # [B,4] pixel cxcywh
+            imgs = batch["image"].to(device)
+            bboxes = batch["bbox"].to(device)  # [B,4] pixel cxcywh
 
             optimizer.zero_grad()
             pred = model(imgs)
@@ -208,12 +215,14 @@ def train_localization(args):
 
             batch_size = imgs.size(0)
             total_loss += loss.item() * batch_size
-            total_iou  += (1.0 - curr_iou_loss.item()) * batch_size
-            total      += batch_size
-            pbar.set_postfix(loss=f"{loss.item():.4f}", iou=f"{1.0 - curr_iou_loss.item():.4f}")
+            total_iou += (1.0 - curr_iou_loss.item()) * batch_size
+            total += batch_size
+            pbar.set_postfix(
+                loss=f"{loss.item():.4f}", iou=f"{1.0 - curr_iou_loss.item():.4f}"
+            )
 
         train_loss = total_loss / total
-        train_iou  = total_iou / total
+        train_iou = total_iou / total
 
         # Validation loop.
         model.eval()
@@ -221,28 +230,30 @@ def train_localization(args):
         with torch.no_grad():
             pbar_v = tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Loc Val]")
             for batch in pbar_v:
-                imgs   = batch["image"].to(device)
+                imgs = batch["image"].to(device)
                 bboxes = batch["bbox"].to(device)
-                pred   = model(imgs)
+                pred = model(imgs)
                 curr_iou_loss_v = iou_loss(pred, bboxes)
                 loss_v = mse_loss(pred, bboxes) + curr_iou_loss_v
-                
+
                 batch_size_v = imgs.size(0)
-                val_loss  += loss_v.item() * batch_size_v
-                val_iou   += (1.0 - curr_iou_loss_v.item()) * batch_size_v
+                val_loss += loss_v.item() * batch_size_v
+                val_iou += (1.0 - curr_iou_loss_v.item()) * batch_size_v
                 val_total += batch_size_v
                 pbar_v.set_postfix(val_iou=f"{val_iou/val_total:.4f}")
-        
+
         val_loss /= val_total
-        val_iou  /= val_total
+        val_iou /= val_total
 
         scheduler.step()
-        print(f"[Loc] Epoch {epoch:3d}/{args.epochs} | "
-              f"Train IoU {train_iou:.4f} | Val IoU {val_iou:.4f} | Loss {val_loss:.4f}")
+        print(
+            f"[Loc] Epoch {epoch:3d}/{args.epochs} | "
+            f"Train IoU {train_iou:.4f} | Val IoU {val_iou:.4f} | Loss {val_loss:.4f}"
+        )
 
         if val_loss < best_val_loss:
             best_val_loss = val_loss
-            best_val_iou  = val_iou
+            best_val_iou = val_iou
             ckpt_path = args.ckpt_path or "checkpoints/localizer.pth"
             torch.save(model.state_dict(), ckpt_path)
             print(f"Saved best model to {ckpt_path} (val_iou={val_iou:.4f})")
@@ -262,15 +273,13 @@ def train_segmentation(args):
     train_loader, val_loader = make_loaders(args, device)
 
     model = VGG11UNet(
-        num_classes=3,
-        dropout_p=args.dropout_p,
-        freeze_encoder=args.freeze_encoder
+        num_classes=3, dropout_p=args.dropout_p, freeze_encoder=args.freeze_encoder
     ).to(device)
 
     # Optionally initialize the encoder from the classifier checkpoint.
     load_encoder_from_classifier(model.encoder)
 
-    ce_loss  = nn.CrossEntropyLoss()
+    ce_loss = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
@@ -284,11 +293,11 @@ def train_segmentation(args):
         total_loss, total_dice, total = 0.0, 0.0, 0
         pbar = tqdm(train_loader, desc=f"Epoch {epoch}/{args.epochs} [Seg Train]")
         for batch in pbar:
-            imgs  = batch["image"].to(device)
-            masks = batch["mask"].to(device)     # [B, H, W] long
+            imgs = batch["image"].to(device)
+            masks = batch["mask"].to(device)  # [B, H, W] long
 
             optimizer.zero_grad()
-            pred = model(imgs)                   # [B, 3, H, W]
+            pred = model(imgs)  # [B, 3, H, W]
             curr_dice_loss = dice_loss(pred, masks)
             loss = ce_loss(pred, masks) + curr_dice_loss
             loss.backward()
@@ -297,8 +306,10 @@ def train_segmentation(args):
             batch_size = imgs.size(0)
             total_loss += loss.item() * batch_size
             total_dice += (1.0 - curr_dice_loss.item()) * batch_size
-            total      += batch_size
-            pbar.set_postfix(loss=f"{loss.item():.4f}", dice=f"{1.0 - curr_dice_loss.item():.4f}")
+            total += batch_size
+            pbar.set_postfix(
+                loss=f"{loss.item():.4f}", dice=f"{1.0 - curr_dice_loss.item():.4f}"
+            )
 
         train_loss = total_loss / total
         train_dice = total_dice / total
@@ -309,24 +320,26 @@ def train_segmentation(args):
         with torch.no_grad():
             pbar_v = tqdm(val_loader, desc=f"Epoch {epoch}/{args.epochs} [Seg Val]")
             for batch in pbar_v:
-                imgs  = batch["image"].to(device)
+                imgs = batch["image"].to(device)
                 masks = batch["mask"].to(device)
-                pred  = model(imgs)
+                pred = model(imgs)
                 curr_dice_loss_v = dice_loss(pred, masks)
                 loss_v = ce_loss(pred, masks) + curr_dice_loss_v
-                
+
                 batch_size_v = imgs.size(0)
-                val_loss  += loss_v.item() * batch_size_v
-                val_dice  += (1.0 - curr_dice_loss_v.item()) * batch_size_v
+                val_loss += loss_v.item() * batch_size_v
+                val_dice += (1.0 - curr_dice_loss_v.item()) * batch_size_v
                 val_total += batch_size_v
                 pbar_v.set_postfix(val_dice=f"{val_dice/val_total:.4f}")
-        
+
         val_loss /= val_total
         val_dice /= val_total
 
         scheduler.step()
-        print(f"[Seg] Epoch {epoch:3d}/{args.epochs} | "
-              f"Train Dice {train_dice:.4f} | Val Dice {val_dice:.4f} | Loss {val_loss:.4f}")
+        print(
+            f"[Seg] Epoch {epoch:3d}/{args.epochs} | "
+            f"Train Dice {train_dice:.4f} | Val Dice {val_dice:.4f} | Loss {val_loss:.4f}"
+        )
 
         if val_loss < best_val_loss:
             best_val_loss = val_loss
@@ -345,31 +358,52 @@ def train_segmentation(args):
 
 # Main
 
+
 def parse_args():
     p = argparse.ArgumentParser(description="Train one of the three tasks.")
-    p.add_argument("--task", type=str, required=True,
-                   choices=["classification", "localization", "segmentation"],
-                   help="Which task to train.")
-    p.add_argument("--data_root", type=str, required=True,
-                   help="Path to the Oxford-IIIT Pet dataset root.")
-    p.add_argument("--epochs",     type=int,   default=30)
-    p.add_argument("--batch_size", type=int,   default=32)
-    p.add_argument("--lr",         type=float, default=1e-4)
-    p.add_argument("--dropout_p",  type=float, default=0.5)
-    p.add_argument("--workers",    type=int,   default=8)
-    
+    p.add_argument(
+        "--task",
+        type=str,
+        required=True,
+        choices=["classification", "localization", "segmentation"],
+        help="Which task to train.",
+    )
+    p.add_argument(
+        "--data_root",
+        type=str,
+        required=True,
+        help="Path to the Oxford-IIIT Pet dataset root.",
+    )
+    p.add_argument("--epochs", type=int, default=30)
+    p.add_argument("--batch_size", type=int, default=32)
+    p.add_argument("--lr", type=float, default=1e-4)
+    p.add_argument("--dropout_p", type=float, default=0.5)
+    p.add_argument("--workers", type=int, default=8)
+
     # Boolean flag for freezing the encoder.
-    p.add_argument('--freeze_encoder', action=argparse.BooleanOptionalAction, default=True,
-                   help="Whether to freeze the backbone during localization/segmentation training. Default is True. Use --no-freeze_encoder to finetune.")
-                   
+    p.add_argument(
+        "--freeze_encoder",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Whether to freeze the backbone during localization/segmentation training. Default is True. Use --no-freeze_encoder to finetune.",
+    )
+
     # Optional output checkpoint path.
-    p.add_argument("--ckpt_path", type=str, default=None,
-                   help="Path to save the best model. Defaults to per-task default if not set.")
-                   
+    p.add_argument(
+        "--ckpt_path",
+        type=str,
+        default=None,
+        help="Path to save the best model. Defaults to per-task default if not set.",
+    )
+
     # Optional summary file for batched runs.
-    p.add_argument("--summary_file", type=str, default=None,
-                   help="Path to a CSV file to append the best results.")
-                   
+    p.add_argument(
+        "--summary_file",
+        type=str,
+        default=None,
+        help="Path to a CSV file to append the best results.",
+    )
+
     return p.parse_args()
 
 

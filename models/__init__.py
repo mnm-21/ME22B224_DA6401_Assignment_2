@@ -4,7 +4,7 @@ from .layers import CustomDropout
 from .localization import VGG11Localizer
 from .classification import VGG11Classifier
 from .segmentation import VGG11UNet
-from .vgg11 import VGG11Encoder, VGG11          # VGG11 alias for autograder
+from .vgg11 import VGG11Encoder, VGG11  # VGG11 alias for autograder
 from .multitask import MultiTaskPerceptionModel
 
 __all__ = [

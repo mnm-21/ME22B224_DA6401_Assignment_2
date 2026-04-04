@@ -9,10 +9,9 @@ from torch.utils.data import Dataset
 import albumentations as A
 from albumentations.pytorch import ToTensorV2
 
-
 # Standard ImageNet normalization used with VGG-style models.
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD  = (0.229, 0.224, 0.225)
+IMAGENET_STD = (0.229, 0.224, 0.225)
 
 # Fixed VGG11 input size (per paper)
 IMAGE_SIZE = 224
@@ -34,23 +33,26 @@ def get_transforms(split: str = "train") -> A.Compose:
                 # Scale up slightly, then take a random 224x224 crop
                 A.Resize(256, 256),
                 A.RandomCrop(IMAGE_SIZE, IMAGE_SIZE),
-                
                 # Geometric morphs
                 A.HorizontalFlip(p=0.5),
                 A.Affine(translate_percent=0.05, scale=0.1, rotate=15, p=0.3),
-                
                 # Color/Lighting perturbations
-                A.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1, p=0.4),
-                
+                A.ColorJitter(
+                    brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1, p=0.4
+                ),
                 # Cutout (Drops random black squares natively on the numpy array to prevent cheating on specific features)
-                A.CoarseDropout(num_holes_range=(1, 8), hole_height_range=(1, 32), hole_width_range=(1, 32), p=0.5),
-                
+                A.CoarseDropout(
+                    num_holes_range=(1, 8),
+                    hole_height_range=(1, 32),
+                    hole_width_range=(1, 32),
+                    p=0.5,
+                ),
                 # Final normalization for VGG
                 A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
                 ToTensorV2(),
             ],
             bbox_params=A.BboxParams(
-                format="pascal_voc",   # [x1,y1,x2,y2]
+                format="pascal_voc",  # [x1,y1,x2,y2]
                 label_fields=["bbox_labels"],
                 clip=True,
             ),
@@ -105,7 +107,7 @@ class OxfordIIITPetDataset(Dataset):
                     continue
                 parts = line.split()
                 # Each row is: image class-id species breed-id
-                stem = parts[0]           # e.g. Abyssinian_1
+                stem = parts[0]  # e.g. Abyssinian_1
                 class_id = int(parts[1]) - 1  # 0-indexed
                 breed = "_".join(stem.split("_")[:-1])
                 if breed not in self.class_to_idx:
@@ -147,6 +149,7 @@ class OxfordIIITPetDataset(Dataset):
     def _load_bbox_xml(self, stem: str) -> list:
         """Parse Pascal VOC XML to get [xmin, ymin, xmax, ymax]."""
         import xml.etree.ElementTree as ET
+
         xml_path = os.path.join(self.root, "annotations", "xmls", stem + ".xml")
         if not os.path.exists(xml_path):
             return None
@@ -190,9 +193,9 @@ class OxfordIIITPetDataset(Dataset):
             bboxes=[bbox_xyxy],
             bbox_labels=[0],
         )
-        image_t = transformed["image"]        # [3, H, W] float tensor
+        image_t = transformed["image"]  # [3, H, W] float tensor
         # Avoid the warning about constructing a tensor from a tensor.
-        mask_t  = torch.as_tensor(transformed["mask"], dtype=torch.long).clone().detach()
+        mask_t = torch.as_tensor(transformed["mask"], dtype=torch.long).clone().detach()
 
         # Convert bbox back to (cx, cy, w, h) in pixel space after resize
         if transformed["bboxes"]:
@@ -206,8 +209,8 @@ class OxfordIIITPetDataset(Dataset):
         bbox_t = torch.tensor([cx, cy, bw, bh], dtype=torch.float32)
 
         return {
-            "image":    image_t,
-            "label":    torch.tensor(class_id, dtype=torch.long),
-            "bbox":     bbox_t,
-            "mask":     mask_t,
+            "image": image_t,
+            "label": torch.tensor(class_id, dtype=torch.long),
+            "bbox": bbox_t,
+            "mask": mask_t,
         }

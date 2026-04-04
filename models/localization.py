@@ -12,12 +12,13 @@ class VGG11Localizer(nn.Module):
 
     Encoder: VGG11Encoder initialized from classification weights by default.
     Regression head: predicts [x_center, y_center, width, height].
-    
+
     The final ReLU ensures bounding box coordinates remain non-negative (pixel space).
     """
 
-    def __init__(self, in_channels: int = 3, dropout_p: float = 0.5,
-                 freeze_encoder: bool = True):
+    def __init__(
+        self, in_channels: int = 3, dropout_p: float = 0.5, freeze_encoder: bool = True
+    ):
         """
         Initialize the VGG11Localizer model.
 
@@ -46,7 +47,7 @@ class VGG11Localizer(nn.Module):
             nn.ReLU(inplace=True),
             CustomDropout(p=dropout_p),
             nn.Linear(1024, 4),
-            nn.ReLU(),   # keep outputs non-negative (pixel coordinates / sizes)
+            nn.ReLU(),  # keep outputs non-negative (pixel coordinates / sizes)
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

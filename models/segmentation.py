@@ -25,12 +25,17 @@ class VGG11UNet(nn.Module):
     Encoder: VGG11Encoder initialized from classification weights by default.
     Decoder: Symmetric expansive path using ConvTranspose2d upsampling and encoder
              skip connections for fine spatial details.
-    
+
     Loss: Designed to use CrossEntropyLoss + Dice loss.
     """
 
-    def __init__(self, num_classes: int = 3, in_channels: int = 3,
-                 dropout_p: float = 0.5, freeze_encoder: bool = True):
+    def __init__(
+        self,
+        num_classes: int = 3,
+        in_channels: int = 3,
+        dropout_p: float = 0.5,
+        freeze_encoder: bool = True,
+    ):
         """
         Initialize the VGG11UNet model.
 
@@ -92,23 +97,23 @@ class VGG11UNet(nn.Module):
         d = self.bottleneck_drop(bottleneck)
 
         # Decoder path.
-        d = self.up5(d)                                  # [B, 512, H/16, W/16]
-        d = torch.cat([d, skips["skip4"]], dim=1)        # [B, 512+512, ...]
-        d = self.dec5(d)                                 # [B, 512, H/16, W/16]
+        d = self.up5(d)  # [B, 512, H/16, W/16]
+        d = torch.cat([d, skips["skip4"]], dim=1)  # [B, 512+512, ...]
+        d = self.dec5(d)  # [B, 512, H/16, W/16]
 
-        d = self.up4(d)                                  # [B, 256, H/8, W/8]
-        d = torch.cat([d, skips["skip3"]], dim=1)        # [B, 256+256, ...]
-        d = self.dec4(d)                                 # [B, 256, H/8, W/8]
+        d = self.up4(d)  # [B, 256, H/8, W/8]
+        d = torch.cat([d, skips["skip3"]], dim=1)  # [B, 256+256, ...]
+        d = self.dec4(d)  # [B, 256, H/8, W/8]
 
-        d = self.up3(d)                                  # [B, 128, H/4, W/4]
-        d = torch.cat([d, skips["skip2"]], dim=1)        # [B, 128+128, ...]
-        d = self.dec3(d)                                 # [B, 128, H/4, W/4]
+        d = self.up3(d)  # [B, 128, H/4, W/4]
+        d = torch.cat([d, skips["skip2"]], dim=1)  # [B, 128+128, ...]
+        d = self.dec3(d)  # [B, 128, H/4, W/4]
 
-        d = self.up2(d)                                  # [B, 64, H/2, W/2]
-        d = torch.cat([d, skips["skip1"]], dim=1)        # [B, 64+64, ...]
-        d = self.dec2(d)                                 # [B, 64, H/2, W/2]
+        d = self.up2(d)  # [B, 64, H/2, W/2]
+        d = torch.cat([d, skips["skip1"]], dim=1)  # [B, 64+64, ...]
+        d = self.dec2(d)  # [B, 64, H/2, W/2]
 
-        d = self.up1(d)                                  # [B, 32, H, W]
-        d = self.dec1(d)                                 # [B, 32, H, W]
+        d = self.up1(d)  # [B, 32, H, W]
+        d = self.dec1(d)  # [B, 32, H, W]
 
-        return self.head(d)                              # [B, num_classes, H, W]
+        return self.head(d)  # [B, num_classes, H, W]
