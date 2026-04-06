@@ -25,3 +25,8 @@ checkpoints/*.pth
 queue_training.sh
 First_train.zip
 *.csv
+wand_exps.py
+wandb_exps_2.py
+*.txt
+wandb/
+wandb_artifacts/
