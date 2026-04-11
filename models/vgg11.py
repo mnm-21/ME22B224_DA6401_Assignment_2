@@ -1,7 +1,3 @@
-"""VGG11 encoder."""
-
-from typing import Dict, Tuple, Union
-
 import torch
 import torch.nn as nn
 
@@ -38,8 +34,7 @@ class VGG11Encoder(nn.Module):
     # Names for the feature maps saved after each pooling layer.
     SKIP_KEYS = ["skip1", "skip2", "skip3", "skip4", "skip5"]
 
-    def __init__(self, in_channels: int = 3):
-        """Initialize the VGG11Encoder model."""
+    def __init__(self, in_channels=3):
         super().__init__()
 
         layers = []
@@ -62,24 +57,21 @@ class VGG11Encoder(nn.Module):
             i for i, m in enumerate(self.features) if isinstance(m, nn.MaxPool2d)
         ]
 
-    def forward(
-        self, x: torch.Tensor, return_features: bool = False
-    ) -> Union[torch.Tensor, Tuple[torch.Tensor, Dict[str, torch.Tensor]]]:
-        """Forward pass.
+    def forward(self, x: torch.Tensor, return_features: bool = False):
+        """Runs the forward pass.
 
         Args:
-            x: input image tensor [B, 3, H, W].
-            return_features: if True, also return skip maps for U-Net decoder.
+            x: The input image batch [B, 3, H, W].
+            return_features: Set to True if we need skip connections for the U-Net.
 
         Returns:
-            - if return_features=False: bottleneck feature tensor [B, 512, H/32, W/32].
-            - if return_features=True: (bottleneck, feature_dict) where feature_dict
-              contains 'skip1'..'skip5', one entry per max-pool block.
+            Normally just the bottleneck features [B, 512, H/32, W/32].
+            If return_features is True, returns (bottleneck, skip_features_dict).
         """
         if not return_features:
             return self.features(x)
 
-        skip_features: Dict[str, torch.Tensor] = {}
+        skip_features = {}
         pool_count = 0
         out = x
         for layer in self.features:

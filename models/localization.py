@@ -1,5 +1,3 @@
-"""Localization model components."""
-
 import torch
 import torch.nn as nn
 
@@ -8,26 +6,8 @@ from .layers import CustomDropout
 
 
 class VGG11Localizer(nn.Module):
-    """VGG11-based localizer.
 
-    Encoder: VGG11Encoder initialized from classification weights by default.
-    Regression head: predicts [x_center, y_center, width, height].
-
-    The final ReLU ensures bounding box coordinates remain non-negative (pixel space).
-    """
-
-    def __init__(
-        self, in_channels: int = 3, dropout_p: float = 0.5, freeze_encoder: bool = True
-    ):
-        """
-        Initialize the VGG11Localizer model.
-
-        Args:
-            in_channels: Number of input channels.
-            dropout_p: Dropout probability for the localization head.
-            freeze_encoder: If True, only the regression head is trained.
-                            Set to False to fine-tune the full network.
-        """
+    def __init__(self, in_channels=3, dropout_p=0.5, freeze_encoder=True):
         super().__init__()
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
@@ -50,14 +30,14 @@ class VGG11Localizer(nn.Module):
             nn.ReLU(),  # keep outputs non-negative (pixel coordinates / sizes)
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Forward pass for localization model.
+    def forward(self, x: torch.Tensor):
+        """Runs the forward pass to get bounding boxes.
         Args:
-            x: Input tensor of shape [B, in_channels, H, W].
+            x: Input image batch [B, in_channels, H, W].
 
         Returns:
-            Bounding box coordinates [B, 4] in
-            (x_center, y_center, width, height) pixel format.
+            Bounding box predictions [B, 4] formatted as
+            (x_center, y_center, width, height) in pixels.
         """
         features = self.encoder(x, return_features=False)
         return self.regression_head(features)

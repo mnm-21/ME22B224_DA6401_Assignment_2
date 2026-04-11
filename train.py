@@ -1,11 +1,3 @@
-"""Training entrypoint for all three tasks.
-
-Usage examples:
-    python train.py --task classification --data_root /path/to/oxford_pet --epochs 30
-    python train.py --task localization  --data_root /path/to/oxford_pet --epochs 20
-    python train.py --task segmentation  --data_root /path/to/oxford_pet --epochs 25
-"""
-
 import argparse
 import os
 
@@ -22,7 +14,7 @@ from models.segmentation import VGG11UNet
 from losses.iou_loss import IoULoss
 
 
-def make_loaders(args, device: torch.device):
+def make_loaders(args, device):
     use_pin = device.type != "mps"
     train_ds = OxfordIIITPetDataset(args.data_root, split="train")
     val_ds = OxfordIIITPetDataset(args.data_root, split="val")
@@ -45,9 +37,7 @@ def make_loaders(args, device: torch.device):
     return train_loader, val_loader
 
 
-def load_encoder_from_classifier(
-    encoder: nn.Module, ckpt_path: str = "checkpoints/classifier.pth"
-):
+def load_encoder_from_classifier(encoder, ckpt_path="checkpoints/classifier.pth"):
     if not os.path.exists(ckpt_path):
         return
 
@@ -61,10 +51,7 @@ def load_encoder_from_classifier(
     print("Initialized encoder from classifier.pth")
 
 
-# Helpers
-
-
-def get_device() -> torch.device:
+def get_device():
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():
@@ -72,15 +59,7 @@ def get_device() -> torch.device:
     return torch.device("cpu")
 
 
-def dice_loss(
-    pred: torch.Tensor, target: torch.Tensor, eps: float = 1e-6
-) -> torch.Tensor:
-    """Soft Dice loss for multiclass segmentation.
-
-    Args:
-        pred:   [B, C, H, W] raw logits.
-        target: [B, H, W] long class indices.
-    """
+def dice_loss(pred, target, eps=1e-6):
     num_classes = pred.shape[1]
     probs = torch.softmax(pred, dim=1)  # [B, C, H, W]
     target_one_hot = torch.zeros_like(probs)
@@ -91,9 +70,6 @@ def dice_loss(
     cardinality = (probs + target_one_hot).sum(dim=dims)
     dice = (2.0 * intersection + eps) / (cardinality + eps)
     return 1.0 - dice.mean()
-
-
-# Per-task training loops
 
 
 def train_classification(args):
@@ -354,9 +330,6 @@ def train_segmentation(args):
         with open(args.summary_file, "a") as f:
             # Format: Task, Mode, Best Validation, Final Training
             f.write(f"Segmentation, {mode}, {best_val_dice:.4f}, {train_dice:.4f}\n")
-
-
-# Main
 
 
 def parse_args():

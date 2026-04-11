@@ -1,5 +1,3 @@
-"""Unified multi-task model."""
-
 import torch
 import torch.nn as nn
 
@@ -8,13 +6,10 @@ from .layers import CustomDropout
 
 
 class MultiTaskPerceptionModel(nn.Module):
-    """Shared-backbone multi-task model.
+    """Combines all three tasks into one model using a shared VGG11 backbone.
 
-    One shared VGG11 encoder with three task heads.
-
-    Loads pre-trained weights from the single-task models. The encoder weights are
-    read from the classification checkpoint, as the localization and segmentation
-    tasks used the same frozen backbone.
+    Loads pre-trained weights from the individual task checkpoints. The encoder uses
+    the classification weights since localization and seg tasks were trained on a frozen backbone.
     """
 
     def __init__(
@@ -27,14 +22,14 @@ class MultiTaskPerceptionModel(nn.Module):
         unet_path: str = "checkpoints/unet.pth",
     ):
         """
-        Initialize the shared backbone/heads using these trained weights.
+        Setup the shared backbone and specific heads using trained checkpoints.
         Args:
-            num_breeds: Number of output classes for classification head.
-            seg_classes: Number of output classes for segmentation head.
-            in_channels: Number of input channels.
-            classifier_path: Path to trained classifier weights.
-            localizer_path: Path to trained localizer weights.
-            unet_path: Path to trained unet weights.
+            num_breeds: How many classes to output for the classification branch.
+            seg_classes: Number of pixel classes for the segmentation mask.
+            in_channels: Input image channels.
+            classifier_path: Path to the trained classification model weights.
+            localizer_path: Path to the trained localization model weights.
+            unet_path: Path to the trained unet model weights.
         """
         import gdown
 
@@ -50,16 +45,16 @@ class MultiTaskPerceptionModel(nn.Module):
 
         super().__init__()
 
-        # Shared backbone (from classification checkpoint)
+        # Shared feature extractor from the classifier
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
-        # Classification head
+        # Breed prediction branch
         self.cls_head = self._make_classifier_head(num_breeds)
 
-        # Localization head
+        # Bounding box branch
         self.loc_head = self._make_localizer_head()
 
-        # Segmentation decoder
+        # Build the UNet upsampling path
         self.bottleneck_drop = CustomDropout(p=0.5)
 
         self.up5 = nn.ConvTranspose2d(512, 512, kernel_size=2, stride=2)
@@ -79,7 +74,7 @@ class MultiTaskPerceptionModel(nn.Module):
 
         self.seg_head = nn.Conv2d(32, seg_classes, kernel_size=1)
 
-        # Load pre-trained weights
+        # Load up the weights we trained individually
         self._load_weights(classifier_path, localizer_path, unet_path)
 
     @staticmethod
@@ -144,10 +139,9 @@ class MultiTaskPerceptionModel(nn.Module):
         localizer_path: str,
         unet_path: str,
     ) -> None:
-        """Load single-task checkpoints into the shared model."""
         map_loc = "cpu"
 
-        # Load encoder and classification head from the classifier checkpoint.
+        # Grab the encoder and classifier head from our classification model.
         cls_state = torch.load(classifier_path, map_location=map_loc)
 
         enc_state = self._extract_prefixed_state(cls_state, "encoder.")
@@ -156,12 +150,12 @@ class MultiTaskPerceptionModel(nn.Module):
         cls_head_state = self._extract_prefixed_state(cls_state, "classifier.")
         self.cls_head.load_state_dict(cls_head_state, strict=True)
 
-        # Load the localization head.
+        # Load up the bounding box head.
         loc_state = torch.load(localizer_path, map_location=map_loc)
         loc_head_state = self._extract_prefixed_state(loc_state, "regression_head.")
         self.loc_head.load_state_dict(loc_head_state, strict=True)
 
-        # Load the segmentation decoder and output layer.
+        # Pull the decoder modules from the UNet.
         unet_state = torch.load(unet_path, map_location=map_loc)
         # Decoder keys in unet.pth:
         #   bottleneck_drop.*, up5.*, dec5.*, up4.*, dec4.*,
@@ -189,14 +183,14 @@ class MultiTaskPerceptionModel(nn.Module):
         self.load_state_dict(seg_state, strict=False)
 
     def forward(self, x: torch.Tensor):
-        """Forward pass for multi-task model.
+        """Predicts all tasks from a single pass.
         Args:
             x: Input tensor of shape [B, in_channels, H, W].
         Returns:
-            A dictionary containing:
-            - "classification": [B, num_breeds] logits tensor.
-            - "localization": [B, 4] bounding box tensor.
-            - "segmentation": [B, seg_classes, H, W] segmentation logits tensor.
+            Dictionary with:
+            - "classification": [B, num_breeds] logits
+            - "localization": [B, 4] bounding box
+            - "segmentation": [B, seg_classes, H, W] map
         """
         # Shared encoder forward pass
         bottleneck, skips = self.encoder(x, return_features=True)

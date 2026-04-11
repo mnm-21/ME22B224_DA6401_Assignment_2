@@ -1,5 +1,3 @@
-"""Segmentation model."""
-
 import torch
 import torch.nn as nn
 
@@ -7,7 +5,6 @@ from .vgg11 import VGG11Encoder
 from .layers import CustomDropout
 
 
-# Small helper used in each decoder stage.
 def _double_conv(in_ch: int, out_ch: int) -> nn.Sequential:
     return nn.Sequential(
         nn.Conv2d(in_ch, out_ch, kernel_size=3, padding=1),
@@ -20,15 +17,6 @@ def _double_conv(in_ch: int, out_ch: int) -> nn.Sequential:
 
 
 class VGG11UNet(nn.Module):
-    """U-Net style segmentation network.
-
-    Encoder: VGG11Encoder initialized from classification weights by default.
-    Decoder: Symmetric expansive path using ConvTranspose2d upsampling and encoder
-             skip connections for fine spatial details.
-
-    Loss: Designed to use CrossEntropyLoss + Dice loss.
-    """
-
     def __init__(
         self,
         num_classes: int = 3,
@@ -36,17 +24,6 @@ class VGG11UNet(nn.Module):
         dropout_p: float = 0.5,
         freeze_encoder: bool = True,
     ):
-        """
-        Initialize the VGG11UNet model.
-
-        Args:
-            num_classes: Number of output classes (3 for Oxford-IIIT Pet trimap).
-            in_channels: Number of input channels.
-            dropout_p: Dropout probability for the segmentation head.
-            freeze_encoder: If True (default), freeze backbone weights so only
-                            the decoder is trained.  Set to False to fine-tune
-                            the full network end-to-end.
-        """
         super().__init__()
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
@@ -83,12 +60,12 @@ class VGG11UNet(nn.Module):
         self.head = nn.Conv2d(32, num_classes, kernel_size=1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Forward pass for segmentation model.
+        """Computes the segmentation masks.
         Args:
-            x: Input tensor of shape [B, in_channels, H, W].
+            x: Input image batch [B, in_channels, H, W].
 
         Returns:
-            Segmentation logits [B, num_classes, H, W].
+            Predicted mask logits [B, num_classes, H, W].
         """
         bottleneck, skips = self.encoder(x, return_features=True)
         # skip1..skip5 hold the pooled feature maps from each encoder stage.

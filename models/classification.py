@@ -1,5 +1,3 @@
-"""Classification model components."""
-
 import torch
 import torch.nn as nn
 
@@ -8,23 +6,8 @@ from .layers import CustomDropout
 
 
 class VGG11Classifier(nn.Module):
-    """VGG11 classifier with a fully connected prediction head.
 
-    Uses adaptive average pooling to handle variable input sizes, and adds
-    BatchNorm1d and CustomDropout in the dense layers.
-    Outputs raw class logits.
-    """
-
-    def __init__(
-        self, num_classes: int = 37, in_channels: int = 3, dropout_p: float = 0.5
-    ):
-        """
-        Initialize the VGG11Classifier model.
-        Args:
-            num_classes: Number of output classes.
-            in_channels: Number of input channels.
-            dropout_p: Dropout probability for the classifier head.
-        """
+    def __init__(self, num_classes=37, in_channels=3, dropout_p=0.5):
         super().__init__()
         self.encoder = VGG11Encoder(in_channels=in_channels)
 
@@ -42,12 +25,12 @@ class VGG11Classifier(nn.Module):
             nn.Linear(4096, num_classes),
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Forward pass for classification model.
+    def forward(self, x: torch.Tensor):
+        """Forward pass for the breed classification task.
         Args:
-            x: Input tensor of shape [B, in_channels, H, W].
+            x: Input images [B, in_channels, H, W].
         Returns:
-            Classification logits [B, num_classes].
+            Raw class logits [B, num_classes].
         """
         features = self.encoder(x, return_features=False)
         return self.classifier(features)
